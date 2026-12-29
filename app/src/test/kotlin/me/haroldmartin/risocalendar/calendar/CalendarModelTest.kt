@@ -739,6 +739,20 @@ class CalendarModelTest {
     }
 
     @Test
+    fun laterEventsTakeThePlaceOfFinishedOnes() {
+        val dentist = granted().state.value.event("Dentist")
+        val begin = clock.millis()
+        val many = List(LIST_LIMIT + 1) { dentist.copy(eventId = 1000L + it, begin = begin, end = begin + 1 + it) }
+        val crowded = object : CalendarRepository by calendar {
+            override suspend fun instances(range: TimeRange, query: String) = many
+        }
+        val model = granted(crowded)
+        assertEquals(many.dropLast(1), model.state.value.agenda)
+        clock = Clock.fixed(Instant.ofEpochMilli(many.first().end), ZoneOffset.UTC)
+        assertEquals(many.drop(1), model.act(Nav.Tab(PaneTab.Calendars)).agenda)
+    }
+
+    @Test
     fun anotherDaysAgendaKeepsItsEarlierEvents() {
         val model = granted()
         val earlier = model.act(Nav.Day(today.minusDays(1))).agenda

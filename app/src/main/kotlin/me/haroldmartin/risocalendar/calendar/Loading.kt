@@ -4,8 +4,11 @@ import me.haroldmartin.risocalendar.data.EventInstance
 import me.haroldmartin.risocalendar.data.Rsvp
 import me.haroldmartin.risocalendar.data.firstDay
 import me.haroldmartin.risocalendar.data.isOn
+import me.haroldmartin.risocalendar.data.isSameOccurrence
 import me.haroldmartin.risocalendar.data.lastDay
+import me.haroldmartin.risocalendar.settings.Settings
 import me.haroldmartin.risocalendar.settings.ViewMode
+import me.haroldmartin.risocalendar.settings.visible
 import java.time.ZoneId
 
 private fun eventOrder(zone: ZoneId): Comparator<EventInstance> =
@@ -25,21 +28,24 @@ private fun CalendarState.upcoming(events: List<EventInstance>, now: Long): List
 
 private fun CalendarState.refreshed(old: EventInstance): EventInstance {
     val pool = events + agenda + invites
-    val same = pool.find { it.eventId == old.eventId && it.begin == old.begin }
+    val same = pool.find { it.isSameOccurrence(old) }
     val moved = pool.find { it.eventId == old.eventId }.takeIf { !old.isRecurring }
     return same ?: moved ?: old
 }
 
-/** Takes in fresh data and keeps the open event pointing at its newest copy. */
-internal fun CalendarState.with(loaded: Loaded): CalendarState {
+/**
+ * Takes in fresh data and keeps the open event pointing at its newest copy. The agenda and the invitations keep
+ * only what [settings] show, so a list is never cut short by events the screen then hides.
+ */
+internal fun CalendarState.with(loaded: Loaded, settings: Settings): CalendarState {
     val next = copy(
         now = loaded.now,
         calendars = loaded.calendars,
         events = loaded.events.inOrder(zone),
-        agenda = upcoming(loaded.agenda, loaded.now),
+        agenda = upcoming(settings.visible(loaded.agenda), loaded.now),
         invites = loaded.invites
             .asSequence()
-            .filter { it.rsvp == Rsvp.Invited }
+            .filter { it.rsvp == Rsvp.Invited && it.calendarId !in settings.hidden }
             .distinctBy { it.eventId }
             .take(LIST_LIMIT)
             .toList()

@@ -36,6 +36,7 @@ import me.haroldmartin.risocalendar.settings.Status
 import me.haroldmartin.risocalendar.widget.refreshWidgets
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -77,6 +78,13 @@ class MainActivity :
                 .distinctUntilChanged()
                 .collect { refreshWidgets(applicationContext) }
         }
+        // The calendar reads its view and fills its lists under the settings, so it follows every change to them.
+        lifecycleScope.launch {
+            settings.state
+                .map { it.settings }
+                .distinctUntilChanged()
+                .collect { calendar.onSettingsChanged() }
+        }
         val host = AppHost(
             onUpdate = settings::update,
             onRetry = settings::retry,
@@ -111,7 +119,13 @@ class MainActivity :
 
     // A widget or a reminder names what to show. Anything else in the intent is ignored.
     private fun open(intent: Intent) {
-        intent.toLaunchRequest()?.let { calendar.onAction(Device.Launch(it)) }
+        intent.toLaunchRequest()?.let { request ->
+            lifecycleScope.launch {
+                // A new event takes its calendar, length and reminder from the settings, so those are read first.
+                settings.state.first { it.status != Status.Loading }
+                calendar.onAction(Device.Launch(request))
+            }
+        }
     }
 
     private fun reportAccess() {

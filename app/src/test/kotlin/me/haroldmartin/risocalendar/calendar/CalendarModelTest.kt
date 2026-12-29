@@ -13,6 +13,8 @@ import me.haroldmartin.risocalendar.data.EventInstance
 import me.haroldmartin.risocalendar.data.Frequency
 import me.haroldmartin.risocalendar.data.Repeat
 import me.haroldmartin.risocalendar.data.Rsvp
+import me.haroldmartin.risocalendar.data.TimeRange
+import me.haroldmartin.risocalendar.data.dayRange
 import me.haroldmartin.risocalendar.diagnostics.SampleCalendar
 import me.haroldmartin.risocalendar.editor.Problem
 import me.haroldmartin.risocalendar.editor.problems
@@ -34,6 +36,9 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneOffset
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 
 @RunWith(AndroidJUnit4::class)
 class CalendarModelTest {
@@ -391,5 +396,154 @@ class CalendarModelTest {
         val kept = away.act(Device.Resume)
         assertEquals(today.plusDays(1), kept.today)
         assertEquals(LocalDate.of(2027, 1, 20), kept.anchor)
+    }
+
+    @Test
+    fun aWidgetRequestWaitsForTheCalendars() {
+        val model = model()
+        val early = model.act(Device.Launch(LaunchRequest.NewEvent))
+        assertNull(early.editor)
+        assertNull(early.notice)
+        val ready = model.act(Device.Access(isGranted = true))
+        assertNotNull(ready.editor)
+        assertNull(ready.notice)
+        // The request ran once: closing the editor does not bring it back.
+        assertNull(model.act(Write.Close(isForced = true), Nav.Today).editor)
+    }
+
+    @Test
+    fun aWidgetRequestIsDroppedWithoutAccess() {
+        val model = model()
+        model.act(Device.Launch(LaunchRequest.NewEvent), Device.Access(isGranted = false))
+        val later = model.act(Device.Access(isGranted = true))
+        assertTrue(later.isLoaded)
+        assertNull(later.editor)
+    }
+
+    // Counts whole reads of the calendars and lets a test hold a write open.
+    private inner class Watched(val gate: CompletableDeferred<Unit> = CompletableDeferred(Unit)) :
+        CalendarRepository by calendar {
+        val reads = AtomicInteger()
+        val ranges = CopyOnWriteArrayList<TimeRange>()
+
+        override suspend fun calendars(): List<CalendarInfo> {
+            reads.incrementAndGet()
+            return calendar.calendars()
+        }
+
+        override suspend fun instances(range: TimeRange, query: String): List<EventInstance> {
+            ranges += range
+            return calendar.instances(range, query)
+        }
+
+        override suspend fun save(draft: EventDraft, target: EditTarget?): Boolean {
+            gate.await()
+            return calendar.save(draft, target)
+        }
+
+        override suspend fun delete(instance: EventInstance, scope: EditScope): Boolean {
+            gate.await()
+            return calendar.delete(instance, scope)
+        }
+    }
+
+    @Test
+    fun typingDoesNotReadTheCalendarsAgain() {
+        val watched = Watched()
+        val model = granted(watched)
+        model.act(Write.New())
+        val before = watched.reads.get()
+        model.act(Write.Change { it.copy(title = "P") }, Write.Change { it.copy(title = "Pi") })
+        model.act(Write.Close(isForced = true), Find.Open, Find.Query("d"), Find.Query("de"), Find.Close)
+        assertEquals(before, watched.reads.get())
+        // Moving the view still does.
+        model.act(Nav.Step(isForward = true))
+        assertEquals(before + 1, watched.reads.get())
+    }
+
+    @Test
+    fun aSearchFollowsAChangeOnTheDevice() {
+        val model = granted()
+        val found = model.act(Find.Open, Find.Query("dentist")).search?.results.orEmpty()
+        assertEquals(listOf("Dentist"), found.map { it.title })
+        kotlinx.coroutines.runBlocking { calendar.delete(found.first(), EditScope.AllEvents) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(SearchState(query = "dentist"), model.state.value.search)
+    }
+
+    @Test
+    fun aDeleteLeavesAnEventOpenedMeanwhileAlone() {
+        val watched = Watched(CompletableDeferred())
+        val model = granted(watched)
+        val dentist = model.state.value.event("Dentist")
+        val flight = model.state.value.event("Flight to Lisbon")
+        model.act(Pick.Open(dentist), Pick.Delete, Pick.Confirm(), Pick.Open(flight))
+        watched.gate.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        val state = model.state.value
+        assertEquals("Flight to Lisbon", state.selected?.title)
+        assertEquals("Flight to Lisbon", state.detail?.instance?.title)
+        assertTrue(state.agenda.none { it.title == "Dentist" })
+    }
+
+    @Test
+    fun nothingChangesAnEventWhileItIsBeingStored() {
+        val watched = Watched(CompletableDeferred())
+        val model = granted(watched)
+        val saving = model.act(Write.New(), Write.Change { it.copy(title = "Picnic") }, Write.Save)
+        assertTrue(saving.editor?.isSaving ?: false)
+        val meanwhile = model.act(
+            Write.Change { it.copy(title = "Lost edit") },
+            Write.Close(isForced = true),
+            Write.New(),
+        )
+        assertEquals("Picnic", meanwhile.editor?.draft?.title)
+        assertTrue(meanwhile.editor?.isSaving ?: false)
+        watched.gate.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        val state = model.state.value
+        assertNull(state.editor)
+        assertTrue(state.agenda.any { it.title == "Picnic" })
+        assertTrue(state.agenda.none { it.title == "Lost edit" })
+    }
+
+    @Test
+    fun aListIsFilledWithWhatTheSettingsShow() {
+        val begin = clock.millis() + 3_600_000L
+        fun event(id: Long, calendarId: Long, rsvp: Rsvp) = EventInstance(
+            eventId = id,
+            calendarId = calendarId,
+            title = "Event $id",
+            location = "",
+            begin = begin + id,
+            end = begin + id + 1,
+            isAllDay = false,
+            rsvp = rsvp,
+            isRecurring = false,
+            organizer = "",
+        )
+        // More hidden and declined events than a list holds come before the ones to show.
+        val hidden = (1L..LIST_LIMIT).map { event(it, calendarId = 3, rsvp = Rsvp.Invited) }
+        val declined = (LIST_LIMIT + 1L..2 * LIST_LIMIT).map { event(it, calendarId = 1, rsvp = Rsvp.Declined) }
+        val shown = (1L..3L).map { event(2 * LIST_LIMIT + it, calendarId = 1, rsvp = Rsvp.Invited) }
+        val crowded = object : CalendarRepository by calendar {
+            override suspend fun instances(range: TimeRange, query: String) = hidden + declined + shown
+        }
+        settings = Settings(view = ViewOptions(isDeclinedShown = false), hidden = setOf(3L))
+        val state = granted(crowded).state.value
+        assertEquals(shown, state.agenda)
+        assertEquals(shown, state.invites)
+    }
+
+    @Test
+    fun aNewDefaultViewReadsItsOwnRange() {
+        val watched = Watched()
+        val model = granted(watched)
+        val year = dayRange(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31), ZoneOffset.UTC)
+        assertFalse(year in watched.ranges)
+        settings = Settings(view = ViewOptions(defaultView = ViewMode.Year))
+        model.onSettingsChanged()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(year in watched.ranges)
     }
 }

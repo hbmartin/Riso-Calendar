@@ -24,6 +24,10 @@ internal fun EventInstance.lastDay(zone: ZoneId): LocalDate {
     return LocalDateTime.ofInstant(lastMoment, zoneFor(zone)).toLocalDate()
 }
 
+/** Whether [other] is this occurrence of this event, however much else about it has changed. */
+internal fun EventInstance.isSameOccurrence(other: EventInstance): Boolean =
+    eventId == other.eventId && begin == other.begin
+
 internal fun EventInstance.isOn(day: LocalDate, zone: ZoneId): Boolean =
     !day.isBefore(firstDay(zone)) && !day.isAfter(lastDay(zone))
 

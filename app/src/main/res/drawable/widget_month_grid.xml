@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="140dp"
+    android:height="100dp"
+    android:viewportWidth="140"
+    android:viewportHeight="100">
+    <!-- Five weeks of days for the widget picker: today inverted, and a bar under each day with events. -->
+    <path
+        android:fillColor="@color/widget_ink"
+        android:fillType="evenOdd"
+        android:pathData="M8,6 h4 v4 h-4 Z M28,6 h4 v4 h-4 Z M48,6 h4 v4 h-4 Z M68,6 h4 v4 h-4 Z M88,6 h4 v4 h-4 Z M108,6 h4 v4 h-4 Z M128,6 h4 v4 h-4 Z M8,26 h4 v4 h-4 Z M28,26 h4 v4 h-4 Z M48,26 h4 v4 h-4 Z M68,26 h4 v4 h-4 Z M88,26 h4 v4 h-4 Z M85,34 h10 v1.5 h-10 Z M108,26 h4 v4 h-4 Z M128,26 h4 v4 h-4 Z M8,46 h4 v4 h-4 Z M28,46 h4 v4 h-4 Z M41,41 h18 v18 h-18 Z M48,46 h4 v4 h-4 Z M45,54 h10 v1.5 h-10 Z M68,46 h4 v4 h-4 Z M88,46 h4 v4 h-4 Z M108,46 h4 v4 h-4 Z M128,46 h4 v4 h-4 Z M8,66 h4 v4 h-4 Z M28,66 h4 v4 h-4 Z M25,74 h10 v1.5 h-10 Z M48,66 h4 v4 h-4 Z M68,66 h4 v4 h-4 Z M88,66 h4 v4 h-4 Z M108,66 h4 v4 h-4 Z M105,74 h10 v1.5 h-10 Z M128,66 h4 v4 h-4 Z M8,86 h4 v4 h-4 Z M28,86 h4 v4 h-4 Z M48,86 h4 v4 h-4 Z M68,86 h4 v4 h-4 Z M88,86 h4 v4 h-4 Z M108,86 h4 v4 h-4 Z M128,86 h4 v4 h-4 Z" />
+</vector>

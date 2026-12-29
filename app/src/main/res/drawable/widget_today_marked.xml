@@ -1,0 +1,12 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/widget_today" />
+    <item
+        android:width="12dp"
+        android:height="2dp"
+        android:bottom="2dp"
+        android:gravity="bottom|center_horizontal">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/widget_paper" />
+        </shape>
+    </item>
+</layer-list>

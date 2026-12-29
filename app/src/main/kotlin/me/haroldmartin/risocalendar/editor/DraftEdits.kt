@@ -1,10 +1,12 @@
 package me.haroldmartin.risocalendar.editor
 
+import me.haroldmartin.risocalendar.data.EditTarget
 import me.haroldmartin.risocalendar.data.EventDraft
 import me.haroldmartin.risocalendar.data.Frequency
 import me.haroldmartin.risocalendar.data.Recurrence
 import me.haroldmartin.risocalendar.data.Repeat
 import me.haroldmartin.risocalendar.data.moved
+import me.haroldmartin.risocalendar.data.schedule
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -21,18 +23,34 @@ internal val COUNTS = 1..MAX_COUNT
 
 private val EMAIL = Regex("""[^@\s]+@[^@\s]+\.[^@\s]+""")
 
-/** Moves the start and keeps the event's length, the way calendars usually behave. */
-internal fun EventDraft.startingAt(moment: LocalDateTime): EventDraft {
-    val length = Duration.between(start, end)
-    return copy(start = moment, end = moment.plus(if (length.isNegative) Duration.ZERO else length))
+/**
+ * Moves the start and keeps the event's length, the way calendars usually behave. The length is read off the
+ * clock. The one exception is a single event that ends earlier on the clock than it starts and still has a
+ * length, through the hour a clock change repeats: it keeps the time that really passes, as it would be stored
+ * for [target]. A series is read off the clock like everything else, the way its problems are judged.
+ */
+internal fun EventDraft.startingAt(moment: LocalDateTime, target: EditTarget? = null): EventDraft {
+    val onClock = Duration.between(start, end)
+    val times = schedule(target)
+    val newEnd = if (onClock.isNegative && !isAllDay && times.rule == null) {
+        // Time that passes is added to the moment itself. Added to the clock time, it would count the repeated
+        // hour twice or not at all.
+        val passing = Duration.ofMillis(maxOf(times.end - times.begin, 0))
+        moment.atZone(zone).plus(passing).toLocalDateTime()
+    } else {
+        moment.plus(if (onClock.isNegative) Duration.ZERO else onClock)
+    }
+    return copy(start = moment, end = newEnd)
 }
 
 /** Moves the event to start on [date], at the same time of day. The weekdays it repeats on move with it. */
-internal fun EventDraft.startingOn(date: LocalDate): EventDraft =
-    startingAt(date.atTime(start.toLocalTime())).editingRepeat { it.moved(start.dayOfWeek, date.dayOfWeek) }
+internal fun EventDraft.startingOn(date: LocalDate, target: EditTarget? = null): EventDraft =
+    startingAt(date.atTime(start.toLocalTime()), target)
+        .editingRepeat { it.moved(start.dayOfWeek, date.dayOfWeek) }
 
 /** Starts the event at [time] on the same day. */
-internal fun EventDraft.startingAtTime(time: LocalTime): EventDraft = startingAt(start.toLocalDate().atTime(time))
+internal fun EventDraft.startingAtTime(time: LocalTime, target: EditTarget? = null): EventDraft =
+    startingAt(start.toLocalDate().atTime(time), target)
 
 /** Ends the event on [date]. */
 internal fun EventDraft.endingOn(date: LocalDate): EventDraft = copy(end = date.atTime(end.toLocalTime()))

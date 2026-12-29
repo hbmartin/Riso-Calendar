@@ -6,6 +6,7 @@ import me.haroldmartin.risocalendar.data.Recurrence
 import me.haroldmartin.risocalendar.data.Repeat
 import me.haroldmartin.risocalendar.data.RepeatEnd
 import me.haroldmartin.risocalendar.data.WORK_DAYS
+import me.haroldmartin.risocalendar.data.schedule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -36,6 +37,34 @@ class DraftEditsTest {
         val moved = backwards.startingAtTime(LocalTime.of(16, 0))
         assertEquals(moved.start, moved.end)
         assertTrue(moved.problems().isEmpty())
+    }
+
+    @Test
+    fun movingAnEventOutOfTheRepeatedHourKeepsItsLength() {
+        // From the first 01:30 to the second 01:15 on the morning the clocks go back is three quarters of an hour.
+        val night = LocalDateTime.of(2026, 11, 1, 1, 30)
+        val through = draft.copy(start = night, end = night.minusMinutes(15), zone = ZoneId.of("America/Los_Angeles"))
+        assertTrue(through.problems().isEmpty())
+        val later = through.startingAtTime(LocalTime.of(3, 0))
+        assertEquals(LocalDateTime.of(2026, 11, 1, 3, 45), later.end)
+        val nextDay = through.startingOn(LocalDate.of(2026, 11, 2))
+        assertEquals(LocalDateTime.of(2026, 11, 2, 2, 15), nextDay.end)
+        // Five minutes later it runs from the first 01:35 to the second 01:20, still three quarters of an hour.
+        val within = through.startingAtTime(LocalTime.of(1, 35))
+        assertEquals(LocalDateTime.of(2026, 11, 1, 1, 20), within.end)
+        assertEquals(45 * 60 * 1000L, within.schedule().run { end - begin })
+        // An hour earlier it ends at the first 01:15.
+        val earlier = through.startingAtTime(LocalTime.of(0, 30))
+        assertEquals(LocalDateTime.of(2026, 11, 1, 1, 15), earlier.end)
+        assertEquals(45 * 60 * 1000L, earlier.schedule().run { end - begin })
+        // In a zone whose clocks stay put the same fields are a mistake, and moving still ends it at its start.
+        val mistake = through.copy(zone = ZoneOffset.UTC).startingAtTime(LocalTime.of(3, 0))
+        assertEquals(mistake.start, mistake.end)
+        // So are they in a series, which is judged by the clock.
+        val series = through.repeating(Frequency.Daily)
+        assertEquals(setOf(Problem.EndsBeforeStart), series.problems())
+        val movedSeries = series.startingAtTime(LocalTime.of(3, 0))
+        assertEquals(movedSeries.start, movedSeries.end)
     }
 
     @Test

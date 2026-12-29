@@ -309,6 +309,27 @@ class EventWritesTest {
     }
 
     @Test
+    fun movingASavedEventOutOfTheRepeatedHourStoresItsLength() {
+        // Saved from the first 01:30 to the second 01:15, three quarters of an hour.
+        val first = secondHalfPastOne - HOUR
+        val saved = detail(begin = first).let { it.copy(instance = it.instance.copy(end = first + 3 * QUARTER)) }
+        val (draft, target) = saved.opened(EditScope.AllEvents)
+        assertEquals(LocalDateTime.of(2026, 11, 1, 1, 15), draft.end)
+        // Five minutes later it runs from the first 01:35 to the second 01:20.
+        val later = draft.startingAtTime(LocalTime.of(1, 35), target)
+        assertEquals(LocalDateTime.of(2026, 11, 1, 1, 20), later.end)
+        assertEquals(first + 5 * 60 * 1000, later.schedule(target).begin)
+        assertEquals(first + 5 * 60 * 1000 + 3 * QUARTER, later.schedule(target).end)
+        // An hour earlier it ends at 01:15 as before, but at the first 01:15, not the stored second one.
+        val earlier = draft.startingAtTime(LocalTime.of(0, 30), target)
+        assertEquals(draft.end, earlier.end)
+        assertTrue(resolver.updateEvent(earlier, target))
+        val values = requireNotNull(calendar.writes.single().values)
+        assertEquals(first - HOUR, values.getAsLong(Events.DTSTART))
+        assertEquals(first - HOUR + 3 * QUARTER, values.getAsLong(Events.DTEND))
+    }
+
+    @Test
     fun aNewEventCanRunThroughTheRepeatedHour() {
         // From 01:30 to 01:15 that morning can only be the first 01:30 and the second 01:15.
         val start = LocalDateTime.of(2026, 11, 1, 1, 30)

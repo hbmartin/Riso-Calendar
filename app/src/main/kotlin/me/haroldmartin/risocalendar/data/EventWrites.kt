@@ -41,18 +41,22 @@ internal fun ContentResolver.insertEvent(draft: EventDraft): Boolean {
 
 /**
  * Changes a single event or a whole series. Editing a later occurrence of a series moves the first occurrence by
- * the same amount, so every occurrence shifts together. The save fails when the event is no longer there.
+ * as many days and to the same time of day, so every occurrence shifts together. A series that lists its dates can't
+ * be moved, because the list would stay behind. The save also fails when the event is no longer there.
  */
 internal fun ContentResolver.updateEvent(draft: EventDraft, target: EditTarget): Boolean {
     val detail = target.detail
     val eventId = detail.instance.eventId
     val schedule = draft.schedule(target)
-    val shift = schedule.begin - detail.instance.begin
+    val hasDates = detail.dates.isNotBlank() && draft.repeat == detail.repeat(draft.zone)
+    val values = draft.eventValues(schedule, seriesStart = draft.seriesStart(detail, schedule.begin))
+    if (!hasDates) values.putNull(Events.RDATE)
     val update = ContentProviderOperation.newUpdate(ContentUris.withAppendedId(Events.CONTENT_URI, eventId))
-        .withValues(draft.eventValues(schedule, seriesStart = detail.seriesStart + shift))
+        .withValues(values)
         .withExpectedCount(1)
         .build()
-    return applyAll(listOf(update) + childOperations(Owner.Stored(eventId), draft, detail))
+    val isTorn = hasDates && !draft.isStartKept(detail, schedule.begin)
+    return !isTorn && applyAll(listOf(update) + childOperations(Owner.Stored(eventId), draft, detail))
 }
 
 /**

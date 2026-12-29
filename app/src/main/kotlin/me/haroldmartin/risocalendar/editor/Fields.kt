@@ -2,6 +2,7 @@ package me.haroldmartin.risocalendar.editor
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Text
@@ -17,21 +18,33 @@ import me.haroldmartin.riso.RisoMarkPosition
 import me.haroldmartin.riso.RisoTextField
 import me.haroldmartin.riso.RisoTheme
 
-/** A text field that starts from [initial] and reports every change. The draft, not the field, is the truth. */
+/** Turns typing away without changing how the field looks or moving its focus, which would redraw the screen. */
+internal val LockedInput = InputTransformation { revertAllChanges() }
+
+/**
+ * A text field that starts from [initial] and reports every change. The draft, not the field, is the truth. Without
+ * [onText] the field takes no typing.
+ */
 @Composable
 internal fun DraftField(
     initial: String,
     label: String,
-    onText: (String) -> Unit,
+    onText: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
     lines: TextFieldLineLimits = TextFieldLineLimits.SingleLine,
 ) {
     val state = rememberTextFieldState(initial)
     val onChange by rememberUpdatedState(onText)
     LaunchedEffect(state) {
-        snapshotFlow { state.text.toString() }.collect { onChange(it) }
+        snapshotFlow { state.text.toString() }.collect { onChange?.invoke(it) }
     }
-    RisoTextField(state = state, modifier = modifier.fillMaxWidth(), label = label, lineLimits = lines)
+    RisoTextField(
+        state = state,
+        modifier = modifier.fillMaxWidth(),
+        label = label,
+        lineLimits = lines,
+        inputTransformation = LockedInput.takeIf { onText == null },
+    )
 }
 
 /** A field whose value is chosen on a page of its own. The small label says what the value is. */

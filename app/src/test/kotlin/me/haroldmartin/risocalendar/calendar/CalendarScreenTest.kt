@@ -11,7 +11,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
@@ -19,6 +22,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -33,6 +37,11 @@ import me.haroldmartin.riso.RisoPaletteColor
 import me.haroldmartin.risocalendar.App
 import me.haroldmartin.risocalendar.AppHost
 import me.haroldmartin.risocalendar.Platform
+import me.haroldmartin.risocalendar.data.CalendarRepository
+import me.haroldmartin.risocalendar.data.EditTarget
+import me.haroldmartin.risocalendar.data.EventDetail
+import me.haroldmartin.risocalendar.data.EventDraft
+import me.haroldmartin.risocalendar.data.EventInstance
 import me.haroldmartin.risocalendar.diagnostics.SampleCalendar
 import me.haroldmartin.risocalendar.settings.Settings
 import me.haroldmartin.risocalendar.settings.SettingsModel
@@ -47,6 +56,7 @@ import org.robolectric.shadows.ShadowDialog
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
 
 private const val LANDSCAPE = "w1280dp-h800dp-land-mdpi"
 private const val PORTRAIT = "w800dp-h1280dp-port-mdpi"
@@ -96,10 +106,10 @@ class CalendarScreenTest {
     private var back: OnBackPressedDispatcher? = null
     private lateinit var model: CalendarModel
 
-    private fun show(isGranted: Boolean = true) {
+    private fun show(isGranted: Boolean = true, repository: CalendarRepository = SampleCalendar(clock)) {
         val settings = SettingsModel(store)
         model = CalendarModel(
-            repository = SampleCalendar(clock),
+            repository = repository,
             settings = { settings.state.value.settings },
             saved = SavedStateHandle(),
             clock = { clock },
@@ -384,6 +394,54 @@ class CalendarScreenTest {
         pressBackInDialog()
         ui.onNode(hasText("Repeat") and hasText("Every week until", substring = true)).assertExists()
         ui.onNodeWithText("Save").assertHasClickAction()
+    }
+
+    private fun aFailedSaveIsToldInTheEditor() {
+        val real = SampleCalendar(clock)
+        val answers = mutableListOf<CompletableDeferred<Boolean>>()
+        val slow = object : CalendarRepository by real {
+            override suspend fun save(draft: EventDraft, target: EditTarget?): Boolean =
+                CompletableDeferred<Boolean>().also { answers += it }.await() && real.save(draft, target)
+        }
+        show(repository = slow)
+        ui.onNodeWithText("New event").performClick()
+        val title = ui.onAllNodes(hasSetTextAction())[0]
+        title.performTextInput("Picnic")
+        ui.onNodeWithText("Save").performClick()
+        // The draft is on its way, so the field must not show words that would not be stored.
+        title.performTextInput(" in the park")
+        title.assert(hasText("Picnic")).assert(!hasText("in the park", substring = true))
+        answers[0].complete(false)
+        val failure = "Could not save the event. Your changes are still in the editor."
+        ui.onNode(hasText(failure) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        ui.onNodeWithText("Save").assertIsEnabled().performClick()
+        ui.onNodeWithText(failure).assertDoesNotExist()
+        answers[1].complete(true)
+        ui.onNodeWithText("Save").assertDoesNotExist()
+        assertEquals("Picnic", model.state.value.agenda.single { it.title.startsWith("Picnic") }.title)
+    }
+
+    @Test
+    @Config(qualifiers = LANDSCAPE)
+    fun aFailedSaveIsToldInTheWideEditor() = aFailedSaveIsToldInTheEditor()
+
+    @Test
+    @Config(qualifiers = SMALL)
+    fun aFailedSaveIsToldInTheSmallEditor() = aFailedSaveIsToldInTheEditor()
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun remindersFromOtherAppsSayWhenTheyFire() {
+        val real = SampleCalendar(clock)
+        val custom = object : CalendarRepository by real {
+            override suspend fun detail(instance: EventInstance): EventDetail? =
+                real.detail(instance)?.copy(reminders = listOf(-540, -1, 7))
+        }
+        show(repository = custom)
+        inPane(TAG_SIDE, "Dentist").tap()
+        listOf("9 hours after the start", "Calendar's default", "7 minutes before").forEach {
+            ui.onNodeWithText("Reminder: $it").assertExists()
+        }
     }
 
     @Test

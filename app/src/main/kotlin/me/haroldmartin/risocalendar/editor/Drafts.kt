@@ -10,13 +10,13 @@ import me.haroldmartin.risocalendar.data.endAt
 import me.haroldmartin.risocalendar.data.lastDay
 import me.haroldmartin.risocalendar.data.repeat
 import me.haroldmartin.risocalendar.data.startAt
+import me.haroldmartin.risocalendar.data.storedZone
 import me.haroldmartin.risocalendar.settings.EventDefaults
 import me.haroldmartin.risocalendar.settings.Settings
-import java.time.DateTimeException
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 private const val SLOT_MINUTES = 30L
@@ -50,27 +50,23 @@ internal fun CalendarState.newDraft(calendar: CalendarInfo, settings: Settings, 
     )
 }
 
-private fun String.toZone(): ZoneId? = try {
-    ZoneId.of(this)
-} catch (_: DateTimeException) {
-    null
-}
-
 /**
  * The draft that edits one occurrence ([EditScope.ThisEvent]) or every occurrence of this event. A change to every
- * event keeps the repeat rule; a change to one occurrence cannot repeat. Guests leave out the calendar's own
- * [owner], who always stays on the event.
+ * event keeps the repeat rule; a change to one occurrence cannot repeat. The times of a series are those on the
+ * clock, so its length is the usual one even when the clocks change during this occurrence. Guests leave out the
+ * calendar's own [owner], who always stays on the event.
  */
 internal fun EventDetail.toDraft(scope: EditScope, state: CalendarState, owner: String): EventDraft {
-    val zone = zone.takeIf { !instance.isAllDay }?.toZone() ?: state.zone
+    val zone = if (instance.isAllDay) state.zone else storedZone(state.zone)
     val start = instance.startAt(zone)
+    val isSeries = scope == EditScope.AllEvents && instance.isRecurring
     return EventDraft(
         calendarId = instance.calendarId,
         start = if (instance.isAllDay) start.toLocalDate().atTime(MORNING_HOUR, 0) else start,
-        end = if (instance.isAllDay) {
-            instance.lastDay(zone).atTime(LocalTime.of(MORNING_HOUR + 1, 0))
-        } else {
-            instance.endAt(zone)
+        end = when {
+            instance.isAllDay -> instance.lastDay(zone).atTime(LocalTime.of(MORNING_HOUR + 1, 0))
+            isSeries -> start.plus(Duration.ofMillis(instance.end - instance.begin))
+            else -> instance.endAt(zone)
         },
         zone = zone,
         eventId = instance.eventId,

@@ -19,13 +19,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** What the desk shares with the model that owns it. Reloading re-reads the device's calendars. */
+/** What the desk shares with the model that owns it. It reports every attempt to change an event as written. */
 internal data class DeskLinks(
     val repository: CalendarRepository,
     val scope: CoroutineScope,
     val settings: () -> Settings,
-    val onReload: () -> Unit,
+    val now: () -> Long,
+    val onWritten: () -> Unit,
 )
+
+// Closes the editor along with everything that was about it.
+private fun CalendarState.withoutEditor(): CalendarState =
+    copy(editor = null, prompt = null, notice = notice.takeIf { it != Notice.SaveFailed })
 
 /** Opens, answers, writes and deletes single events on behalf of the calendar model. */
 internal class EventDesk(private val current: MutableStateFlow<CalendarState>, private val links: DeskLinks) {
@@ -79,7 +84,7 @@ internal class EventDesk(private val current: MutableStateFlow<CalendarState>, p
             Prompt.EditScope -> edit(scope)
             is Prompt.Delete -> delete(scope)
             // An event that is being stored can no longer be thrown away.
-            Prompt.Discard -> current.update { it.copy(editor = it.editor?.takeIf { open -> open.isSaving }) }
+            Prompt.Discard -> current.update { if (it.editor?.isSaving == true) it else it.withoutEditor() }
             null -> Unit
         }
     }
@@ -117,7 +122,7 @@ internal class EventDesk(private val current: MutableStateFlow<CalendarState>, p
                         else -> state
                     }
                 }
-                links.onReload()
+                links.onWritten()
             }
         }
     }
@@ -127,7 +132,7 @@ internal class EventDesk(private val current: MutableStateFlow<CalendarState>, p
         if (instance != null) {
             links.scope.launch {
                 if (!repository.respond(instance, rsvp)) current.update { it.copy(notice = Notice.AnswerFailed) }
-                links.onReload()
+                links.onWritten()
             }
         }
     }
@@ -151,26 +156,29 @@ internal class EventDesk(private val current: MutableStateFlow<CalendarState>, p
                 is Write.Close -> {
                     val isAsking = editor?.isDirty == true && !action.isForced
                     current.update { state ->
-                        if (isAsking) state.copy(prompt = Prompt.Discard) else state.copy(editor = null, prompt = null)
+                        if (isAsking) state.copy(prompt = Prompt.Discard) else state.withoutEditor()
                     }
                 }
             }
         }
     }
 
+    // A widget can ask for a new event while another one is being written. That one stays, as it may hold changes.
     private fun open(action: Write.New) {
         val state = current.value
-        val settings = links.settings()
-        val draft = state.calendars.forNewEvents(settings.events)?.let { calendar ->
-            state.newDraft(calendar, settings, action.start)
+        if (state.editor == null) {
+            val settings = links.settings()
+            val draft = state.calendars.forNewEvents(settings.events)?.let { calendar ->
+                state.copy(now = links.now()).newDraft(calendar, settings, action.start)
+            }
+            val notice = Notice.NoCalendar.takeIf { draft == null }
+            current.update { it.copy(editor = draft?.let(::EditorState), notice = notice) }
+            suggest()
         }
-        val notice = Notice.NoCalendar.takeIf { draft == null }
-        current.update { it.copy(editor = draft?.let(::EditorState), notice = notice) }
-        suggest()
     }
 
     private fun save(editor: EditorState) {
-        current.update { it.copy(editor = editor.copy(isSaving = true)) }
+        current.update { it.copy(editor = editor.copy(isSaving = true), notice = null) }
         links.scope.launch {
             val isDone = repository.save(editor.draft, editor.target)
             current.update { state ->
@@ -184,7 +192,7 @@ internal class EventDesk(private val current: MutableStateFlow<CalendarState>, p
                     else -> state.copy(editor = sent.copy(isSaving = false), notice = Notice.SaveFailed)
                 }
             }
-            links.onReload()
+            links.onWritten()
         }
     }
 }

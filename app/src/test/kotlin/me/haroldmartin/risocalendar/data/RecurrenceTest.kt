@@ -139,6 +139,6 @@ class RecurrenceTest {
         assertEquals(expected, stored.repeat(tokyo))
         assertEquals(expected, stored.repeat(zone))
         // A series that lists its dates has no rule to read and is kept as it is.
-        assertEquals(Repeat.Raw(""), stored.copy(rule = "").repeat(tokyo))
+        assertEquals(Repeat.Raw(""), stored.copy(rule = "", dates = "20261229,20270104").repeat(tokyo))
     }
 }

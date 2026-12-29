@@ -58,15 +58,16 @@ internal data class GuestPermissions(
 
 /**
  * Everything shown for one event. The rule is the raw recurrence rule, blank for a single event and for a series
- * that only lists its dates. The series starts at the first occurrence in epoch milliseconds. Reminders are minutes
- * before the start. The event is editable when the owner may change or delete it, and answerable when the owner
- * was invited and may answer.
+ * that only lists its dates. The dates are that raw list, which a series can also have besides a rule. The series
+ * starts at the first occurrence in epoch milliseconds. Reminders are minutes before the start. The event is
+ * editable when the owner may change or delete it, and answerable when the owner was invited and may answer.
  */
 internal data class EventDetail(
     val instance: EventInstance,
     val description: String = "",
     val zone: String = "",
     val rule: String = "",
+    val dates: String = "",
     val seriesStart: Long = instance.begin,
     val attendees: List<Attendee> = emptyList(),
     val reminders: List<Int> = emptyList(),

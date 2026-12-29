@@ -32,7 +32,7 @@ internal fun EventPane(form: EditorForm, hasMore: Boolean, modifier: Modifier = 
         DraftField(
             initial = draft.title,
             label = stringResource(R.string.title),
-            onText = { text -> form.onChange { it.copy(title = text) } },
+            onText = form.typing { draft, text -> draft.copy(title = text) },
         )
         CalendarRow(form)
         RisoSwitchRow(
@@ -55,7 +55,7 @@ internal fun EventPane(form: EditorForm, hasMore: Boolean, modifier: Modifier = 
         DraftField(
             initial = draft.location,
             label = stringResource(R.string.location),
-            onText = { text -> form.onChange { it.copy(location = text) } },
+            onText = form.typing { draft, text -> draft.copy(location = text) },
         )
         if (hasMore) MoreFields(form)
     }

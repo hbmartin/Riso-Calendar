@@ -5,6 +5,7 @@ import me.haroldmartin.risocalendar.data.EventDraft
 import me.haroldmartin.risocalendar.data.Frequency
 import me.haroldmartin.risocalendar.data.Recurrence
 import me.haroldmartin.risocalendar.data.Repeat
+import me.haroldmartin.risocalendar.data.moved
 import me.haroldmartin.risocalendar.data.schedule
 import java.time.Duration
 import java.time.LocalDate
@@ -24,20 +25,22 @@ private val EMAIL = Regex("""[^@\s]+@[^@\s]+\.[^@\s]+""")
 
 /**
  * Moves the start and keeps the event's length, the way calendars usually behave. The length is read off the
- * clock. The one exception is an event that ends earlier on the clock than it starts and still has a length,
- * through the hour a clock change repeats: it keeps the time that really passes, as it would be stored for
- * [target].
+ * clock. The one exception is a single event that ends earlier on the clock than it starts and still has a
+ * length, through the hour a clock change repeats: it keeps the time that really passes, as it would be stored
+ * for [target]. A series is read off the clock like everything else, the way its problems are judged.
  */
 internal fun EventDraft.startingAt(moment: LocalDateTime, target: EditTarget? = null): EventDraft {
     val onClock = Duration.between(start, end)
     val times = schedule(target)
-    val length = if (onClock.isNegative && !isAllDay) Duration.ofMillis(times.end - times.begin) else onClock
+    val isStoredLength = onClock.isNegative && !isAllDay && times.rule == null
+    val length = if (isStoredLength) Duration.ofMillis(times.end - times.begin) else onClock
     return copy(start = moment, end = moment.plus(if (length.isNegative) Duration.ZERO else length))
 }
 
-/** Moves the event to start on [date], at the same time of day. */
+/** Moves the event to start on [date], at the same time of day. The weekdays it repeats on move with it. */
 internal fun EventDraft.startingOn(date: LocalDate, target: EditTarget? = null): EventDraft =
     startingAt(date.atTime(start.toLocalTime()), target)
+        .editingRepeat { it.moved(start.dayOfWeek, date.dayOfWeek) }
 
 /** Starts the event at [time] on the same day. */
 internal fun EventDraft.startingAtTime(time: LocalTime, target: EditTarget? = null): EventDraft =

@@ -47,14 +47,20 @@ class CalendarModelTest {
     private var clock: Clock = Clock.fixed(Instant.parse("2026-12-29T10:10:00Z"), ZoneOffset.UTC)
     private var settings = Settings()
     private val calendar = SampleCalendar(clock)
+    private var writes = 0
 
     // The activity tells the model once the saved settings are read. Most tests start from there.
     private fun model(
         repository: CalendarRepository = calendar,
         saved: SavedStateHandle = SavedStateHandle(),
         isSettled: Boolean = true,
-    ) = CalendarModel(repository = repository, settings = { settings }, clock = { clock }, saved = saved)
-        .also { if (isSettled) it.onSettingsChanged() }
+    ) = CalendarModel(
+        repository = repository,
+        settings = { settings },
+        clock = { clock },
+        saved = saved,
+        onWritten = { writes++ },
+    ).also { if (isSettled) it.onSettingsChanged() }
 
     private fun CalendarModel.act(vararg actions: CalendarAction): CalendarState {
         actions.forEach {
@@ -601,5 +607,71 @@ class CalendarModelTest {
         model.onSettingsChanged()
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(year in watched.ranges)
+    }
+
+    @Test
+    fun aSearchLeavesOutHiddenCalendarsBeforeItIsCut() {
+        val shown = granted().state.value.event("Dentist")
+        val hidden = List(LIST_LIMIT) { shown.copy(eventId = 1000L + it, calendarId = 99) }
+        val crowded = object : CalendarRepository by calendar {
+            override suspend fun instances(range: TimeRange, query: String): List<EventInstance> =
+                if (query.isBlank()) calendar.instances(range) else hidden + shown
+        }
+        settings = Settings(hidden = setOf(99L))
+        val model = granted(crowded)
+        assertEquals(listOf(shown), model.act(Find.Open, Find.Query("dentist")).search?.results)
+        settings = Settings(hidden = setOf(99L, shown.calendarId))
+        model.onSettingsChanged()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(emptyList<EventInstance>(), model.state.value.search?.results)
+    }
+
+    @Test
+    fun askingForANewEventKeepsTheOneBeingWritten() {
+        val model = granted()
+        model.act(Write.New(), Write.Change { it.copy(title = "Draft") })
+        assertEquals("Draft", model.act(Device.Launch(LaunchRequest.NewEvent)).editor?.draft?.title)
+    }
+
+    @Test
+    fun aNewEventStartsFromTheTimeItIsAskedFor() {
+        val model = granted()
+        clock = Clock.fixed(Instant.parse("2026-12-29T13:40:00Z"), ZoneOffset.UTC)
+        assertEquals(LocalDateTime.of(2026, 12, 29, 14, 0), model.act(Write.New()).editor?.draft?.start)
+    }
+
+    @Test
+    fun aFailureIsForgottenOnTheNextTryAndWhenTheEditorCloses() {
+        val gate = CompletableDeferred<Unit>()
+        var tries = 0
+        val failing = object : CalendarRepository by calendar {
+            override suspend fun save(draft: EventDraft, target: EditTarget?): Boolean {
+                if (tries++ > 0) gate.await()
+                return false
+            }
+        }
+        val model = granted(failing)
+        model.act(Write.New(), Write.Change { it.copy(title = "Picnic") }, Write.Save)
+        assertEquals(Notice.SaveFailed, model.state.value.notice)
+        assertNull(model.act(Write.Save).notice)
+        gate.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(Notice.SaveFailed, model.state.value.notice)
+        val closed = model.act(Write.Close(), Pick.Confirm())
+        assertNull(closed.editor)
+        assertNull(closed.notice)
+    }
+
+    @Test
+    fun everyChangeToAnEventIsReportedForTheWidgets() {
+        val model = granted()
+        model.act(Write.New(), Write.Change { it.copy(title = "Picnic") })
+        assertEquals(0, writes)
+        model.act(Write.Save)
+        assertEquals(1, writes)
+        model.act(Pick.Open(model.state.value.event("Picnic")), Pick.Delete, Pick.Confirm())
+        assertEquals(2, writes)
+        model.act(Pick.Open(model.state.value.event("Book club")), Pick.Answer(Rsvp.Accepted))
+        assertEquals(3, writes)
     }
 }

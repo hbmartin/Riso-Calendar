@@ -35,9 +35,12 @@ internal fun GuestsField(form: EditorForm, modifier: Modifier = Modifier) {
     val draft = form.editor.draft
     val entry = rememberTextFieldState()
     val typed = entry.text.toString().trim()
+    val isLocked = form.editor.isSaving
     val add = { address: String ->
-        form.onChange { it.inviting(address) }
-        entry.clearText()
+        if (!isLocked) {
+            form.onChange { it.inviting(address) }
+            entry.clearText()
+        }
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(RisoTheme.spacing.small)) {
         Text(stringResource(R.string.guests), style = RisoTheme.typography.label)
@@ -54,6 +57,7 @@ internal fun GuestsField(form: EditorForm, modifier: Modifier = Modifier) {
                 label = stringResource(R.string.guest_email),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
                 onKeyboardAction = { if (typed.isEmail()) add(typed) },
+                inputTransformation = LockedInput.takeIf { isLocked },
             )
             RisoButton(onClick = { add(typed) }, enabled = typed.isEmail()) { Text(stringResource(R.string.add)) }
         }

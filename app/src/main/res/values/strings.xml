@@ -37,6 +37,7 @@
     <string name="at_start">At start</string>
     <string name="reminder_calendar_default">Calendar\'s default</string>
     <string name="before">%1$s before</string>
+    <string name="after">%1$s after the start</string>
     <plurals name="minutes">
         <item quantity="one">%d minute</item>
         <item quantity="other">%d minutes</item>

@@ -36,7 +36,7 @@ Keep these rules when changing the screens.
 
 1. Use `RisoTheme` typography, colors and spacing. `CalendarScreen` gives `RisoScaffold` one pane and divides it by the window's shape, so the layout also holds in split screen. Lists scroll through `PagedColumn`, which shows page buttons only when the content overflows.
 2. Give every calendar cue a second form besides color. Calendars have a shape mark, the selected day and the open event are framed or inverted, and unanswered invitations have a text label.
-3. Redraw only when something changed. The model reloads on an action, on resume and when the calendar storage reports a change. Widgets redraw on the same signals and on one inexact alarm for the next event end or midnight. Nothing runs on a timer.
+3. Redraw only when something changed. The model reloads when the view moves, when an event opens, when the settings change, on resume, after it writes an event and when the calendar storage reports a change. Widgets redraw after a write or a settings change, when the storage reports a change and on one inexact alarm for the next event end or midnight. Nothing runs on a timer.
 4. Edit `app/src/main/res/drawable/press.xml` to replace the black foreground vector. The adaptive icon at `res/mipmap-anydpi/ic_launcher.xml` uses the same silhouette for its monochrome mask. Check a small icon on light, dark and themed launchers, including circular crops. Review `res/values/strings.xml`, application ID, license and privacy policy before distribution.
 
 ### Where behavior lives

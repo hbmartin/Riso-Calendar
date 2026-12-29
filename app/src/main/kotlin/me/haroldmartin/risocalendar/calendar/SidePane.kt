@@ -1,17 +1,11 @@
 package me.haroldmartin.risocalendar.calendar
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import me.haroldmartin.riso.RisoLink
 import me.haroldmartin.riso.RisoTheme
 import me.haroldmartin.risocalendar.R
 import me.haroldmartin.risocalendar.ui.SegmentedToggle
@@ -27,7 +21,9 @@ internal fun SidePane(board: Board, links: ScreenLinks, hasInvitesTab: Boolean, 
     val open = state.selected
     val search = state.search
     Column(modifier, verticalArrangement = Arrangement.spacedBy(RisoTheme.spacing.small)) {
-        state.notice?.let { NoticeLine(it, links.onAction) }
+        // The editor covers this pane, so while it is open it shows by itself that saving failed.
+        val notice = state.notice?.takeIf { it != Notice.SaveFailed || state.editor == null }
+        notice?.let { NoticeLine(it, links.onAction) }
         when {
             open != null -> DetailPane(event = open, board = board, links = links, modifier = Modifier.weight(1f))
             search != null -> SearchPane(board = board, search = search, links = links, modifier = Modifier.weight(1f))
@@ -67,26 +63,5 @@ private fun Lists(board: Board, links: ScreenLinks, hasInvitesTab: Boolean, modi
                 InvitesPane(board = board, paging = links.paging, onAction = links.onAction, modifier = fill)
             }
         }
-    }
-}
-
-// A failure stays on screen until it is dismissed, because e-ink readers glance away.
-@Composable
-private fun NoticeLine(notice: Notice, onAction: (CalendarAction) -> Unit, modifier: Modifier = Modifier) {
-    val text = when (notice) {
-        Notice.NoCalendar -> R.string.notice_no_calendar
-        Notice.SaveFailed -> R.string.notice_save_failed
-        Notice.DeleteFailed -> R.string.notice_delete_failed
-        Notice.AnswerFailed -> R.string.notice_answer_failed
-    }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .border(RisoTheme.borders.strong, RisoTheme.colors.outline)
-            .padding(RisoTheme.spacing.small),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(stringResource(text), Modifier.weight(1f))
-        RisoLink(text = stringResource(R.string.dismiss), onClick = { onAction(Pick.Dismiss) })
     }
 }

@@ -1,6 +1,7 @@
 package me.haroldmartin.risocalendar.editor
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.Composable
@@ -21,6 +22,9 @@ import me.haroldmartin.riso.RisoPickerDialog
 import me.haroldmartin.riso.RisoTheme
 import me.haroldmartin.risocalendar.R
 import me.haroldmartin.risocalendar.calendar.Board
+import me.haroldmartin.risocalendar.calendar.CalendarAction
+import me.haroldmartin.risocalendar.calendar.Notice
+import me.haroldmartin.risocalendar.calendar.NoticeLine
 import me.haroldmartin.risocalendar.calendar.ScreenLinks
 import me.haroldmartin.risocalendar.calendar.Write
 import me.haroldmartin.risocalendar.data.EventDraft
@@ -50,6 +54,10 @@ internal data class EditorForm(
     val onChange: ((EventDraft) -> EventDraft) -> Unit,
     val onPage: (EditorPage) -> Unit,
 )
+
+/** What typing does to the draft, or `null` while the draft is being saved and nothing typed would be kept. */
+internal fun EditorForm.typing(edit: (EventDraft, String) -> EventDraft): ((String) -> Unit)? =
+    if (editor.isSaving) null else { text -> onChange { edit(it, text) } }
 
 /** The page [this] was opened from. */
 internal fun EditorPage.parent(): EditorPage =
@@ -91,17 +99,29 @@ internal fun EditorDialog(
             onDismissRequest = back,
             title = pageTitle(page, editor),
             primaryPane = {
-                when {
-                    isSplit -> SplitForm(form)
-                    isForm -> EventPane(form, hasMore = true)
-                    else -> EditorPageContent(page, form)
-                }
+                if (isForm) FormPage(form, isSplit, links.onAction) else EditorPageContent(page, form)
             },
             layoutMode = RisoLayoutMode.SinglePane,
             dismiss = RisoPickerAction(label = stringResource(R.string.cancel), onClick = back).takeIf { isForm },
             confirm = if (isForm) save else RisoPickerAction(label = stringResource(R.string.done), onClick = back),
             paging = links.paging,
         )
+    }
+}
+
+// A failed save is told above the form, where it stays in view however far the form is scrolled.
+@Composable
+private fun FormPage(
+    form: EditorForm,
+    isSplit: Boolean,
+    onAction: (CalendarAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val failure = form.board.state.notice?.takeIf { it == Notice.SaveFailed }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(RisoTheme.spacing.small)) {
+        failure?.let { NoticeLine(it, onAction) }
+        val pane = Modifier.weight(1f, fill = false)
+        if (isSplit) SplitForm(form, pane) else EventPane(form = form, hasMore = true, modifier = pane)
     }
 }
 

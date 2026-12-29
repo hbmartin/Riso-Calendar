@@ -52,13 +52,15 @@ internal fun spanLabel(minutes: Int): String = when {
 
 /**
  * When a reminder fires relative to the event's start. A null [minutes] means no reminder. A calendar can also ask
- * for its own default time, which the app cannot read.
+ * for its own default time, which the app cannot read, or for a time after the start, such as at nine in the morning
+ * of an all-day event.
  */
 @Composable
 @ReadOnlyComposable
-internal fun reminderLabel(minutes: Int?): String = when (minutes) {
-    null -> stringResource(R.string.none)
-    0 -> stringResource(R.string.at_start)
-    Reminders.MINUTES_DEFAULT -> stringResource(R.string.reminder_calendar_default)
+internal fun reminderLabel(minutes: Int?): String = when {
+    minutes == null -> stringResource(R.string.none)
+    minutes == 0 -> stringResource(R.string.at_start)
+    minutes == Reminders.MINUTES_DEFAULT -> stringResource(R.string.reminder_calendar_default)
+    minutes < 0 -> stringResource(R.string.after, spanLabel(-minutes))
     else -> stringResource(R.string.before, spanLabel(minutes))
 }

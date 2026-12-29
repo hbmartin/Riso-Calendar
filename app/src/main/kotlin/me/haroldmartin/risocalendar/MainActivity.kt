@@ -54,6 +54,8 @@ class MainActivity :
                     repository = calendarRepository(applicationContext),
                     settings = { settings.state.value.settings },
                     saved = createSavedStateHandle(),
+                    // Widgets follow a change made here at once, without waiting for the calendar to announce it.
+                    onWritten = { refreshWidgets(applicationContext) },
                 )
             }
         }

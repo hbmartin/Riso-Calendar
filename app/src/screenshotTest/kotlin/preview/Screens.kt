@@ -154,8 +154,8 @@ private fun draft(state: CalendarState): EditorState {
 }
 
 @Composable
-private fun Editor(page: EditorPage = EditorPage.Form) {
-    val state = sample(ViewMode.Month)
+private fun Editor(page: EditorPage = EditorPage.Form, notice: Notice? = null) {
+    val state = sample(ViewMode.Month).copy(notice = notice)
     val locale = LocalConfiguration.current.locales[0]
     RisoTheme {
         val links = ScreenLinks(RisoPaging(), onAction = {}, onUpdate = {}, onSettings = {}, platform = NoPlatform)
@@ -170,6 +170,14 @@ private fun Editor(page: EditorPage = EditorPage.Form) {
 @Composable
 private fun EditorForm() {
     Editor()
+}
+
+@PreviewTest
+@Preview(name = "Wide", widthDp = 1280, heightDp = 900, locale = "en")
+@Preview(name = "Narrow", widthDp = 540, heightDp = 720, locale = "en")
+@Composable
+private fun EditorFailure() {
+    Editor(notice = Notice.SaveFailed)
 }
 
 @PreviewTest

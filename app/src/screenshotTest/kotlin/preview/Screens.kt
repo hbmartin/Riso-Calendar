@@ -21,6 +21,15 @@ import me.haroldmartin.risocalendar.calendar.SearchState
 import me.haroldmartin.risocalendar.calendar.board
 import me.haroldmartin.risocalendar.calendar.opened
 import me.haroldmartin.risocalendar.calendar.with
+import me.haroldmartin.risocalendar.data.Frequency
+import me.haroldmartin.risocalendar.data.Recurrence
+import me.haroldmartin.risocalendar.data.Repeat
+import me.haroldmartin.risocalendar.data.RepeatEnd
+import me.haroldmartin.risocalendar.data.WORK_DAYS
+import me.haroldmartin.risocalendar.editor.EditorDialog
+import me.haroldmartin.risocalendar.editor.EditorPage
+import me.haroldmartin.risocalendar.editor.EditorState
+import me.haroldmartin.risocalendar.editor.newDraft
 import me.haroldmartin.risocalendar.diagnostics.sampleData
 import me.haroldmartin.risocalendar.settings.Settings
 import me.haroldmartin.risocalendar.settings.SettingsScreen
@@ -129,6 +138,59 @@ private fun FirstRun() {
 @Composable
 private fun NoAccounts() {
     Calendar(sample(ViewMode.Month).copy(calendars = emptyList()))
+}
+
+private fun draft(state: CalendarState): EditorState {
+    val calendar = state.calendars.first { it.isWritable }
+    val blank = state.newDraft(calendar, Settings(), TODAY.atTime(14, 0))
+    val rule = Recurrence(Frequency.Weekly, interval = 2, days = WORK_DAYS, end = RepeatEnd.Count(10))
+    val filled = blank.copy(
+        title = "Planning workshop",
+        location = "Room 4",
+        guests = listOf("mira@example.com", "sam@example.com"),
+        repeat = Repeat.Rule(rule),
+    )
+    return EditorState(draft = filled, original = blank, suggestions = listOf("lena@example.com"))
+}
+
+@Composable
+private fun Editor(page: EditorPage = EditorPage.Form) {
+    val state = sample(ViewMode.Month)
+    val locale = LocalConfiguration.current.locales[0]
+    RisoTheme {
+        val links = ScreenLinks(RisoPaging(), onAction = {}, onUpdate = {}, onSettings = {}, platform = NoPlatform)
+        val board = board(state, Settings(), formats(locale, is24Hour = false))
+        EditorDialog(editor = draft(state), board = board, links = links, start = page)
+    }
+}
+
+@PreviewTest
+@Preview(name = "Wide", widthDp = 1280, heightDp = 900, locale = "en")
+@Preview(name = "Narrow", widthDp = 540, heightDp = 720, locale = "en")
+@Composable
+private fun EditorForm() {
+    Editor()
+}
+
+@PreviewTest
+@Preview(name = "Date", widthDp = 540, heightDp = 720, locale = "en")
+@Composable
+private fun EditorDate() {
+    Editor(EditorPage.StartDate)
+}
+
+@PreviewTest
+@Preview(name = "Time", widthDp = 540, heightDp = 720, locale = "en")
+@Composable
+private fun EditorTime() {
+    Editor(EditorPage.StartTime)
+}
+
+@PreviewTest
+@Preview(name = "Repeat", widthDp = 540, heightDp = 720, locale = "en")
+@Composable
+private fun EditorRepeat() {
+    Editor(EditorPage.Repeat)
 }
 
 @PreviewTest

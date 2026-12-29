@@ -43,8 +43,8 @@ private fun SavedStateHandle.restore(clock: Clock): CalendarState {
 internal class CalendarModel(
     private val repository: CalendarRepository,
     private val settings: () -> Settings,
+    private val saved: SavedStateHandle,
     private val clock: () -> Clock = Clock::systemDefaultZone,
-    private val saved: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
     private val current = MutableStateFlow(saved.restore(clock()))
     val state = current.asStateFlow()

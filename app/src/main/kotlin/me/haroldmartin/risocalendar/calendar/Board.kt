@@ -3,6 +3,7 @@ package me.haroldmartin.risocalendar.calendar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import me.haroldmartin.riso.RisoPaletteColor
 import me.haroldmartin.risocalendar.data.EventInstance
 import me.haroldmartin.risocalendar.data.firstDay
@@ -21,7 +22,6 @@ import me.haroldmartin.risocalendar.ui.look
 import me.haroldmartin.risocalendar.ui.span
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.util.Locale
 
 /**
  * Everything the calendar screen draws, worked out once from the state and the settings: the view in use, the
@@ -58,7 +58,7 @@ internal fun board(state: CalendarState, settings: Settings, formats: Formats): 
 @Composable
 internal fun rememberBoard(state: CalendarState, settings: Settings): Board {
     val context = LocalContext.current
-    val locale = Locale.getDefault()
+    val locale = LocalLocale.current.platformLocale
     val is24Hour = settings.view.timeFormat.is24Hour(context)
     val formats = remember(locale, is24Hour) { formats(locale, is24Hour) }
     return remember(state, settings, formats) { board(state, settings, formats) }

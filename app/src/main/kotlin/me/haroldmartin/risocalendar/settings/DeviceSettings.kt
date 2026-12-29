@@ -47,7 +47,8 @@ internal class DeviceSettings(private val context: Context) : SettingsStore {
 private inline fun <reified T : Enum<T>> Preferences.choice(key: Preferences.Key<String>, fallback: T): T =
     enumValues<T>().find { it.name == this[key] } ?: fallback
 
-private fun Preferences.toSettings(): Settings {
+/** Reads the settings out of what is stored. Anything missing or unreadable falls back to its default. */
+internal fun Preferences.toSettings(): Settings {
     val view = ViewOptions()
     val events = EventDefaults()
     val reminder = events.reminderMinutes

@@ -1,11 +1,15 @@
 package me.haroldmartin.risocalendar.editor
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -14,11 +18,13 @@ import me.haroldmartin.riso.RisoLayoutMode
 import me.haroldmartin.riso.RisoPaging
 import me.haroldmartin.riso.RisoPickerAction
 import me.haroldmartin.riso.RisoPickerDialog
+import me.haroldmartin.riso.RisoTheme
 import me.haroldmartin.risocalendar.R
 import me.haroldmartin.risocalendar.calendar.Board
 import me.haroldmartin.risocalendar.calendar.ScreenLinks
 import me.haroldmartin.risocalendar.calendar.Write
 import me.haroldmartin.risocalendar.data.EventDraft
+import me.haroldmartin.risocalendar.ui.WithLayout
 
 private val TWO_PANE_WIDTH = 840.dp
 
@@ -77,16 +83,35 @@ internal fun EditorDialog(
         onClick = { links.onAction(Write.Save) },
         enabled = !editor.isSaving && editor.draft.problems().isEmpty(),
     )
-    RisoPickerDialog(
-        onDismissRequest = back,
-        title = pageTitle(page, editor),
-        primaryPane = { if (isForm) EventPane(form, hasMore = !isSplit) else EditorPageContent(page, form) },
-        layoutMode = if (isSplit) RisoLayoutMode.TwoPane else RisoLayoutMode.SinglePane,
-        secondaryPane = if (isSplit) ({ MorePane(form) }) else null,
-        dismiss = RisoPickerAction(label = stringResource(R.string.cancel), onClick = back).takeIf { isForm },
-        confirm = if (isForm) save else RisoPickerAction(label = stringResource(R.string.done), onClick = back),
-        paging = links.paging,
-    )
+    // The dialog always has one pane, and the form splits itself in two. Riso Compose 0.4.0 fails with a Compose
+    // runtime error when a pane that gains a text field moves between its one- and two-pane arrangements.
+    val layout = RisoTheme.layout
+    WithLayout(if (isSplit) layout.copy(singlePaneMaxWidth = layout.dialogMaxWidth) else layout) {
+        RisoPickerDialog(
+            onDismissRequest = back,
+            title = pageTitle(page, editor),
+            primaryPane = {
+                when {
+                    isSplit -> SplitForm(form)
+                    isForm -> EventPane(form, hasMore = true)
+                    else -> EditorPageContent(page, form)
+                }
+            },
+            layoutMode = RisoLayoutMode.SinglePane,
+            dismiss = RisoPickerAction(label = stringResource(R.string.cancel), onClick = back).takeIf { isForm },
+            confirm = if (isForm) save else RisoPickerAction(label = stringResource(R.string.done), onClick = back),
+            paging = links.paging,
+        )
+    }
+}
+
+// What, when and where on one side; who, reminders and notes on the other.
+@Composable
+private fun SplitForm(form: EditorForm, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(RisoTheme.layout.paneGap)) {
+        EventPane(form, hasMore = false, modifier = Modifier.weight(1f).fillMaxHeight())
+        MorePane(form, Modifier.weight(1f).fillMaxHeight())
+    }
 }
 
 // Two panes need the width of a tablet in landscape. Anything narrower gets one long page.

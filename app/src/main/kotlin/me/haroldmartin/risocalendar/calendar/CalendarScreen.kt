@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -26,6 +27,7 @@ import me.haroldmartin.riso.RisoScaffold
 import me.haroldmartin.riso.RisoTheme
 import me.haroldmartin.risocalendar.R
 import me.haroldmartin.risocalendar.settings.ViewMode
+import me.haroldmartin.risocalendar.ui.WithLayout
 
 private val COMPACT_WIDTH = 600.dp
 private val COMPACT_PADDING = 12.dp
@@ -62,15 +64,7 @@ private fun FullWidthTheme(padding: Dp, content: @Composable () -> Unit) {
         dialogMaxWidth = Dp.Infinity,
         screenPadding = padding,
     )
-    RisoTheme(
-        colors = RisoTheme.colors,
-        typography = RisoTheme.typography,
-        spacing = RisoTheme.spacing,
-        borders = RisoTheme.borders,
-        shapes = RisoTheme.shapes,
-        layout = layout,
-        content = content,
-    )
+    WithLayout(layout, content)
 }
 
 @Composable
@@ -84,21 +78,31 @@ private fun Panes(board: Board, links: ScreenLinks, modifier: Modifier = Modifie
             state.access == Access.Denied -> AccessPrompt(links)
             !state.isUsable() -> NoCalendars(links)
             isWide -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                SidePane(board = board, links = links, hasInvitesTab = true, modifier = Modifier.weight(1f))
+                SidePane(
+                    board = board,
+                    links = links,
+                    hasInvitesTab = true,
+                    modifier = Modifier.weight(1f).testTag(TAG_SIDE),
+                )
                 Rule(Modifier.fillMaxHeight().width(RisoTheme.borders.strong))
-                CalendarPane(board, links, Modifier.weight(2f))
+                CalendarPane(board, links, Modifier.weight(2f).testTag(TAG_CALENDAR))
             }
             else -> Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                CalendarPane(board, links, Modifier.weight(1f))
+                CalendarPane(board, links, Modifier.weight(1f).testTag(TAG_CALENDAR))
                 Rule(Modifier.fillMaxWidth().height(RisoTheme.borders.strong))
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    SidePane(board = board, links = links, hasInvitesTab = false, modifier = Modifier.weight(1f))
+                    SidePane(
+                        board = board,
+                        links = links,
+                        hasInvitesTab = false,
+                        modifier = Modifier.weight(1f).testTag(TAG_SIDE),
+                    )
                     Rule(Modifier.fillMaxHeight().width(RisoTheme.borders.strong))
                     InvitesPane(
                         board = board,
                         paging = links.paging,
                         onAction = links.onAction,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).testTag(TAG_INVITES),
                         hasHeading = true,
                     )
                 }

@@ -12,3 +12,12 @@ internal data class ScreenLinks(
     val onSettings: () -> Unit,
     val platform: Platform,
 )
+
+/** Names the side pane for tests. */
+internal const val TAG_SIDE = "side-pane"
+
+/** Names the calendar view and its header for tests. */
+internal const val TAG_CALENDAR = "calendar-pane"
+
+/** Names the invitations inbox of the tall layout for tests. */
+internal const val TAG_INVITES = "invites-pane"

@@ -54,6 +54,7 @@ internal class CalendarModel(
     private val loads = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val queries = MutableStateFlow("")
     private val requests = MutableStateFlow<LaunchRequest?>(null)
+    private val settled = MutableStateFlow(false)
     private val desk = EventDesk(
         current = current,
         links = DeskLinks(repository, viewModelScope, settings) { loads.tryEmit(Unit) },
@@ -102,8 +103,12 @@ internal class CalendarModel(
         if (action is Nav || action is Device || action is Pick.Open) loads.tryEmit(Unit)
     }
 
-    /** Reads the calendar again under settings that were just read or changed. */
+    /**
+     * Reads the calendar again under settings that were just read or changed. Call it once the saved settings are
+     * read, and not before: what a widget or a reminder asked for waits for the first call.
+     */
     fun onSettingsChanged() {
+        settled.value = true
         loads.tryEmit(Unit)
     }
 
@@ -127,12 +132,13 @@ internal class CalendarModel(
     }
 
     private suspend fun search(query: String) {
-        val before = current.value
-        val found = if (query.isBlank()) emptyList() else repository.instances(before.searchRange(), query.trim())
-        val results = found.inOrder(before.zone).take(LIST_LIMIT)
+        val range = current.value.searchRange()
+        val found = if (query.isBlank()) emptyList() else repository.instances(range, query.trim())
         current.update { state ->
-            // A search that finishes late must not replace the results for what was typed since.
+            // A search that finishes late must not replace the results for what was typed since. Its results are
+            // put in order for the time zone they are shown in, which may have changed while it ran.
             val open = state.search?.takeIf { it.query == query }
+            val results = found.inOrder(state.zone).take(LIST_LIMIT)
             if (open == null) state else state.copy(search = open.copy(results = results))
         }
     }
@@ -164,9 +170,11 @@ internal class CalendarModel(
         }
     }
 
-    // A widget or a reminder can ask for something before the calendars are read. The request waits for them,
-    // because a new event needs a calendar to go in. Without access there is nothing to show, and it is dropped.
+    // A widget or a reminder can ask for something before the settings and the calendars are read. The request
+    // waits for both, here where a rotation cannot lose it, because a new event takes its calendar, length and
+    // reminder from them. Without access there is nothing to show, and it is dropped.
     private suspend fun answer(request: LaunchRequest) {
+        settled.first { it }
         val ready = current.first { it.access == Access.Denied || (it.access == Access.Granted && it.isLoaded) }
         requests.compareAndSet(request, null)
         if (ready.access == Access.Granted) launch(request)

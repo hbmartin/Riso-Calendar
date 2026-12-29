@@ -15,18 +15,29 @@ internal fun EventDraft.schedule(target: EditTarget? = null): Schedule {
     val fresh = Schedule(begin = beginMillis(), end = endMillis(), rule = ruleFromFields())
     // The stored times only stand for the fields while the fields still mean the same kind of time.
     val opened = target?.opened?.takeIf { it.isAllDay == isAllDay && it.zone == zone }
-    return if (target == null || opened == null) {
-        fresh
-    } else {
-        val stored = target.detail
-        val isStartKept = opened.start == start
-        val isRuleKept = isStartKept && repeat is Repeat.Rule && opened.repeat == repeat && stored.rule.isNotBlank()
-        Schedule(
-            begin = if (isStartKept) stored.instance.begin else fresh.begin,
-            end = if (opened.end == end) stored.instance.end else fresh.end,
-            rule = if (isRuleKept) stored.rule else fresh.rule,
-        )
-    }
+    val times = if (target == null || opened == null) fresh else kept(fresh, target.detail, opened)
+    // An end before the start can still be right in the hour a clock change repeats. It is then the second time
+    // the clock shows it.
+    return if (times.end < times.begin) times.copy(end = secondEndMillis()) else times
+}
+
+// [fresh], with what the user left as it was in [opened] taken from [stored] instead.
+private fun EventDraft.kept(fresh: Schedule, stored: EventDetail, opened: EventDraft): Schedule {
+    val isStartKept = opened.start == start
+    val isRuleKept = isStartKept && repeat is Repeat.Rule && opened.repeat == repeat && stored.rule.isNotBlank()
+    return Schedule(
+        begin = if (isStartKept) stored.instance.begin else fresh.begin,
+        end = if (opened.end == end) stored.instance.end else fresh.end,
+        rule = if (isRuleKept) stored.rule else fresh.rule,
+    )
+}
+
+// The end, read as the later of the two moments its clock time has when a clock change repeats it. Any other time
+// has one moment.
+private fun EventDraft.secondEndMillis(): Long = if (isAllDay) {
+    endMillis()
+} else {
+    end.atZone(zone).withLaterOffsetAtOverlap().toInstant().toEpochMilli()
 }
 
 private fun EventDraft.ruleFromFields(): String? = when (val choice = repeat) {

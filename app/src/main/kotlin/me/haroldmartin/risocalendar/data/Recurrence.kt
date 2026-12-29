@@ -122,14 +122,15 @@ private fun Map<String, String>.repeatEnd(start: LocalDateTime, zone: ZoneId): R
     }
 }
 
-// The last day the series happens on. A cutoff earlier in the day than the event starts leaves that day out.
+// The last day the series happens on. A cutoff before the event starts that day leaves the day out. The two are
+// compared as moments: in the hour a clock change repeats, the later moment can show the earlier clock time.
 private fun parseUntil(text: String, start: LocalDateTime, zone: ZoneId): LocalDate? = try {
     if (text.length == DATE_LENGTH) {
         LocalDate.parse(text, DateTimeFormatter.BASIC_ISO_DATE)
     } else {
         val cutoff = LocalDateTime.parse(text, UNTIL_FORMAT).atOffset(ZoneOffset.UTC).atZoneSameInstant(zone)
-        val isBeforeStart = cutoff.toLocalTime() < start.toLocalTime()
-        cutoff.toLocalDate().minusDays(if (isBeforeStart) 1 else 0)
+        val lastStart = cutoff.toLocalDate().atTime(start.toLocalTime()).atZone(zone)
+        cutoff.toLocalDate().minusDays(if (lastStart.isAfter(cutoff)) 1 else 0)
     }
 } catch (_: DateTimeParseException) {
     null

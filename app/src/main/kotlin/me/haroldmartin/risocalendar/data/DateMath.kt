@@ -1,6 +1,7 @@
 package me.haroldmartin.risocalendar.data
 
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -49,14 +50,23 @@ private data class Cluster<T>(val seats: List<Seat<T>>, val columnEnds: List<Int
 /**
  * The part of a timed event that falls on [day], or `null` when it doesn't touch that day. Minutes are read off the
  * clock in [zone], the way the timeline is drawn, so an event at 10:00 sits at 10:00 on a day the clocks change too.
+ * The one exception keeps an event visible at its length when the clock shows its end before its start.
  */
 internal fun EventInstance.slotOn(day: LocalDate, zone: ZoneId): TimeSlot? {
     val dayBegin = day.atStartOfDay(zone).toInstant().toEpochMilli()
     val dayEnd = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
     val isTouching = begin < dayEnd && (end > dayBegin || begin == dayBegin)
     return if (isTouching && !isAllDay) {
+        val shown = maxOf(begin, dayBegin)
         val start = if (begin <= dayBegin) 0 else minuteOfDay(begin, zone)
-        val finish = if (end >= dayEnd) MINUTES_IN_DAY else minuteOfDay(end, zone)
+        val clockEnd = if (end >= dayEnd) MINUTES_IN_DAY else minuteOfDay(end, zone)
+        // Through the hour a clock change repeats, an event can end no later on the clock than it starts. Its
+        // length then says how far down it reaches.
+        val finish = if (clockEnd <= start && end > shown) {
+            minOf(start + Duration.ofMillis(end - shown).toMinutes().toInt(), MINUTES_IN_DAY)
+        } else {
+            clockEnd
+        }
         val clampedStart = start.coerceIn(0, MINUTES_IN_DAY - SHORTEST_SLOT_MINUTES)
         TimeSlot(start = clampedStart, end = maxOf(finish, clampedStart + SHORTEST_SLOT_MINUTES))
     } else {

@@ -314,13 +314,17 @@ class WidgetsTest {
         val manager = AppWidgetManager.getInstance(app)
         val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
         shadowOf(manager).bindAppWidgetId(1, ComponentName(app, WidgetKind.Agenda.provider))
-        WidgetRefreshReceiver().onReceive(app, Intent("com.example.SOMETHING_ELSE"))
-        WidgetRefreshReceiver().onReceive(app, null)
-        // A redraw always ends by setting the refresh alarm, and it would have had time to.
-        Thread.sleep(300)
+        // No redraw is started, so there is none to wait for.
+        assertNull(redrawFor(app, Intent("com.example.SOMETHING_ELSE")))
+        assertNull(redrawFor(app, Intent(Intent.ACTION_BOOT_COMPLETED)))
+        assertNull(redrawFor(app, Intent()))
+        assertNull(redrawFor(app, null))
         assertEquals(0, alarms.scheduledAlarms.size)
-        WidgetRefreshReceiver().onReceive(app, Intent(ACTION_REFRESH))
-        awaitUntil { alarms.scheduledAlarms.size == 1 }
+        // A redraw ends by setting the refresh alarm.
+        requireNotNull(redrawFor(app, Intent(ACTION_REFRESH))).join()
+        assertEquals(1, alarms.scheduledAlarms.size)
+        requireNotNull(redrawFor(app, Intent(Intent.ACTION_TIMEZONE_CHANGED))).join()
+        assertEquals(1, alarms.scheduledAlarms.size)
     }
 
     @Test

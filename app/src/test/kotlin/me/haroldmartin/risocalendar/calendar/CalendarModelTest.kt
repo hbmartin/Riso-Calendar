@@ -35,6 +35,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -47,10 +48,13 @@ class CalendarModelTest {
     private var settings = Settings()
     private val calendar = SampleCalendar(clock)
 
+    // The activity tells the model once the saved settings are read. Most tests start from there.
     private fun model(
         repository: CalendarRepository = calendar,
         saved: SavedStateHandle = SavedStateHandle(),
+        isSettled: Boolean = true,
     ) = CalendarModel(repository = repository, settings = { settings }, clock = { clock }, saved = saved)
+        .also { if (isSettled) it.onSettingsChanged() }
 
     private fun CalendarModel.act(vararg actions: CalendarAction): CalendarState {
         actions.forEach {
@@ -418,6 +422,58 @@ class CalendarModelTest {
         val later = model.act(Device.Access(isGranted = true))
         assertTrue(later.isLoaded)
         assertNull(later.editor)
+    }
+
+    @Test
+    fun aWidgetRequestWaitsForTheSettings() {
+        val family = granted().state.value.calendars.first { it.name == "Family" }
+        val model = model(isSettled = false)
+        val early = model.act(Device.Access(isGranted = true), Device.Launch(LaunchRequest.NewEvent))
+        assertTrue(early.isLoaded)
+        assertNull(early.editor)
+        // The settings arrive, and the new event goes to the calendar they name.
+        settings = Settings(events = EventDefaults(calendarId = family.id))
+        model.onSettingsChanged()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(family.id, model.state.value.editor?.draft?.calendarId)
+        assertNull(model.act(Write.Close(isForced = true), Nav.Today).editor)
+    }
+
+    @Test
+    fun aSearchThatEndsLateIsOrderedForTheNewTimeZone() {
+        fun event(title: String, begin: Long, isAllDay: Boolean) = EventInstance(
+            eventId = begin,
+            calendarId = 1,
+            title = title,
+            location = "",
+            begin = begin,
+            end = begin + 1,
+            isAllDay = isAllDay,
+            rsvp = Rsvp.None,
+            isRecurring = false,
+            organizer = "",
+        )
+        // Half past eleven at night in UTC is the next morning in Tokyo, the day of the all-day event.
+        val late = event("Late", Instant.parse("2026-12-29T23:30:00Z").toEpochMilli(), isAllDay = false)
+        val allDay = event("All day", Instant.parse("2026-12-30T00:00:00Z").toEpochMilli(), isAllDay = true)
+        val gate = CompletableDeferred<Unit>()
+        val searches = AtomicInteger()
+        val slow = object : CalendarRepository by calendar {
+            override suspend fun instances(range: TimeRange, query: String): List<EventInstance> {
+                // Only the first search is held open.
+                if (query.isNotEmpty() && searches.incrementAndGet() == 1) gate.await()
+                return if (query.isEmpty()) calendar.instances(range, query) else listOf(allDay, late)
+            }
+        }
+        val model = granted(slow)
+        assertEquals(emptyList<EventInstance>(), model.act(Find.Open, Find.Query("a")).search?.results)
+        clock = Clock.fixed(clock.instant(), ZoneId.of("Asia/Tokyo"))
+        // Coming back in Tokyo searches again, and that search finishes first.
+        assertEquals(listOf(allDay, late), model.act(Device.Resume).search?.results)
+        gate.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, searches.get())
+        assertEquals(listOf(allDay, late), model.state.value.search?.results)
     }
 
     // Counts whole reads of the calendars and lets a test hold a write open.

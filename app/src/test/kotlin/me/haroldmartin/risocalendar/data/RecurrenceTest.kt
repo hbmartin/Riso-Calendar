@@ -105,6 +105,19 @@ class RecurrenceTest {
     }
 
     @Test
+    fun aCutoffInTheRepeatedHourKeepsThatDay() {
+        val newYork = ZoneId.of("America/New_York")
+        val nightly = LocalDate.of(2026, 10, 20).atTime(1, 30)
+        // On 1 November the clocks go back and 01:00 to 02:00 happens twice. 06:15 UTC is the second 01:15, and
+        // that day's event was at the first 01:30, three quarters of an hour before it.
+        val late = parseRepeat("FREQ=DAILY;UNTIL=20261101T061500Z", nightly, newYork)
+        assertEquals(Repeat.Rule(Recurrence(Frequency.Daily, end = RepeatEnd.Until(LocalDate.of(2026, 11, 1)))), late)
+        // 05:15 UTC is the first 01:15, before the event.
+        val early = parseRepeat("FREQ=DAILY;UNTIL=20261101T051500Z", nightly, newYork)
+        assertEquals(Repeat.Rule(Recurrence(Frequency.Daily, end = RepeatEnd.Until(LocalDate.of(2026, 10, 31)))), early)
+    }
+
+    @Test
     fun anAllDaySeriesEndsOnItsStoredDay() {
         val tokyo = ZoneId.of("Asia/Tokyo")
         val day = LocalDate.of(2026, 12, 29)

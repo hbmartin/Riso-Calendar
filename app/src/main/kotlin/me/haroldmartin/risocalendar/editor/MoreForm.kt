@@ -60,7 +60,7 @@ internal fun ColumnScope.MoreFields(form: EditorForm) {
     DraftField(
         initial = draft.description,
         label = stringResource(R.string.description),
-        onText = { text -> form.onChange { it.copy(description = text) } },
+        onText = form.typing { draft, text -> draft.copy(description = text) },
         lines = TextFieldLineLimits.MultiLine(minHeightInLines = NOTE_LINES, maxHeightInLines = NOTE_LINES_MAX),
     )
 }

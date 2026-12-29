@@ -8,6 +8,7 @@ import me.haroldmartin.risocalendar.data.CalendarRepository
 import me.haroldmartin.risocalendar.data.TimeRange
 import me.haroldmartin.risocalendar.settings.Settings
 import me.haroldmartin.risocalendar.settings.ViewMode
+import me.haroldmartin.risocalendar.settings.visible
 import java.time.Clock
 import java.time.LocalDate
 import kotlinx.coroutines.channels.BufferOverflow
@@ -41,13 +42,14 @@ private fun SavedStateHandle.restore(clock: Clock): CalendarState {
 /**
  * Owns the calendar screen's state. It reloads when the view moves, when the settings change and when the device
  * reports a change to its calendars, and never on a timer. The clock is asked afresh each time so a new time zone
- * takes effect on resume.
+ * takes effect on resume. After each change to an event it calls [onWritten].
  */
 internal class CalendarModel(
     private val repository: CalendarRepository,
     private val settings: () -> Settings,
     private val saved: SavedStateHandle,
     private val clock: () -> Clock = Clock::systemDefaultZone,
+    onWritten: () -> Unit = {},
 ) : ViewModel() {
     private val current = MutableStateFlow(saved.restore(clock()))
     val state = current.asStateFlow()
@@ -57,7 +59,16 @@ internal class CalendarModel(
     private val settled = MutableStateFlow(false)
     private val desk = EventDesk(
         current = current,
-        links = DeskLinks(repository, viewModelScope, settings) { loads.tryEmit(Unit) },
+        links = DeskLinks(
+            repository = repository,
+            scope = viewModelScope,
+            settings = settings,
+            now = { clock().millis() },
+            onWritten = {
+                loads.tryEmit(Unit)
+                onWritten()
+            },
+        ),
     )
 
     init {
@@ -134,11 +145,13 @@ internal class CalendarModel(
     private suspend fun search(query: String) {
         val range = current.value.searchRange()
         val found = if (query.isBlank()) emptyList() else repository.instances(range, query.trim())
+        // Hidden events go before the list is cut, so they take up no room in it.
+        val shown = settings().visible(found)
         current.update { state ->
             // A search that finishes late must not replace the results for what was typed since. Its results are
             // put in order for the time zone they are shown in, which may have changed while it ran.
             val open = state.search?.takeIf { it.query == query }
-            val results = found.inOrder(state.zone).take(LIST_LIMIT)
+            val results = shown.inOrder(state.zone).take(LIST_LIMIT)
             if (open == null) state else state.copy(search = open.copy(results = results))
         }
     }

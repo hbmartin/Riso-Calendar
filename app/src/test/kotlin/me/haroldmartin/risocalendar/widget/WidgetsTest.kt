@@ -6,6 +6,7 @@ import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
+import android.net.Uri
 import android.provider.CalendarContract
 import android.view.View
 import android.view.ViewGroup
@@ -317,11 +318,19 @@ class WidgetsTest {
         // No redraw is started, so there is none to wait for.
         assertNull(redrawFor(app, Intent("com.example.SOMETHING_ELSE")))
         assertNull(redrawFor(app, Intent(Intent.ACTION_BOOT_COMPLETED)))
+        assertNull(redrawFor(app, Intent(ACTION_REFRESH)))
+        assertNull(redrawFor(app, Intent(Intent.ACTION_PROVIDER_CHANGED)))
+        assertNull(redrawFor(app, Intent(Intent.ACTION_PROVIDER_CHANGED, Uri.parse("content://com.example.other"))))
+        assertNull(redrawFor(app, Intent(Intent.ACTION_PROVIDER_CHANGED, Uri.parse("https://com.android.calendar"))))
         assertNull(redrawFor(app, Intent()))
         assertNull(redrawFor(app, null))
+        assertNull(alarmRedrawFor(app, Intent("com.example.SOMETHING_ELSE")))
+        assertNull(alarmRedrawFor(app, null))
         assertEquals(0, alarms.scheduledAlarms.size)
-        // A redraw ends by setting the refresh alarm.
-        requireNotNull(redrawFor(app, Intent(ACTION_REFRESH))).join()
+        // The non-exported alarm receiver handles the internal refresh action, and redraws set the refresh alarm.
+        requireNotNull(alarmRedrawFor(app, Intent(ACTION_REFRESH))).join()
+        assertEquals(1, alarms.scheduledAlarms.size)
+        requireNotNull(redrawFor(app, Intent(Intent.ACTION_PROVIDER_CHANGED, CalendarContract.CONTENT_URI))).join()
         assertEquals(1, alarms.scheduledAlarms.size)
         requireNotNull(redrawFor(app, Intent(Intent.ACTION_TIMEZONE_CHANGED))).join()
         assertEquals(1, alarms.scheduledAlarms.size)
@@ -352,6 +361,7 @@ class WidgetsTest {
             val heard = packages.queryBroadcastReceivers(Intent(it), 0).map { info -> info.activityInfo.name }
             assertEquals(listOf(WidgetRefreshReceiver::class.java.name), heard)
         }
+        assertFalse(packages.getReceiverInfo(ComponentName(app, WidgetAlarmReceiver::class.java), 0).exported)
         WidgetKind.entries.forEach { kind ->
             assertFalse(packages.getReceiverInfo(ComponentName(app, kind.provider), 0).exported)
         }

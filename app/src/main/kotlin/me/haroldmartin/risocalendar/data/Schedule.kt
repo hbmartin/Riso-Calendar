@@ -48,10 +48,21 @@ private fun EventDraft.kept(fresh: Schedule, stored: EventDetail, opened: EventD
     val isStartKept = opened.start == start
     val isRuleKept = isStartKept && repeat is Repeat.Rule && opened.repeat == repeat && stored.rule.isNotBlank()
     return Schedule(
-        begin = if (isStartKept) stored.instance.begin else fresh.begin,
+        begin = if (isStartKept) stored.instance.begin else beginMillisPreferring(stored.instance.begin),
         end = if (opened.end == end) stored.instance.end else fresh.end,
         rule = if (isRuleKept) stored.rule else fresh.rule,
     )
+}
+
+// When an edited start falls in a repeated fall-back hour, keep the stored offset if it is still valid.
+private fun EventDraft.beginMillisPreferring(storedMillis: Long): Long {
+    val offsets = if (isAllDay) emptyList() else zone.rules.getValidOffsets(start)
+    val storedOffset = Instant.ofEpochMilli(storedMillis).atZone(zone).offset
+    return if (offsets.size > 1 && storedOffset in offsets) {
+        start.toInstant(storedOffset).toEpochMilli()
+    } else {
+        beginMillis()
+    }
 }
 
 // The end, read as the later of the two moments its clock time has when a clock change repeats it. Any other time

@@ -1,11 +1,13 @@
 package me.haroldmartin.risocalendar.data
 
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 
@@ -73,18 +75,23 @@ private fun LocalDate.lastMomentUtc(zone: ZoneId) =
     atTime(LocalTime.MAX).atZone(zone).withZoneSameInstant(ZoneOffset.UTC)
 
 /**
- * Reads a recurrence rule of an event that first happens at [start] in [zone]. All-day events are read in UTC,
- * the way they are stored.
+ * Reads a recurrence rule of an event that first happens at [start] in [zone], when viewing or editing [occurrence].
+ * All-day events are read in UTC, the way they are stored.
  *
  * @return [Repeat.None] for a blank rule, [Repeat.Rule] for one the editor can change without changing which days
  * it falls on, otherwise [Repeat.Raw].
  */
-internal fun parseRepeat(rule: String, start: LocalDateTime, zone: ZoneId): Repeat {
+internal fun parseRepeat(
+    rule: String,
+    start: LocalDateTime,
+    zone: ZoneId,
+    occurrence: ZonedDateTime? = null,
+): Repeat {
     val parts = rule.removePrefix("RRULE:")
         .split(';')
         .filter { it.contains('=') }
         .associate { part -> part.substringBefore('=').uppercase() to part.substringAfter('=') }
-    val recurrence = parts.toRecurrence(start, zone)
+    val recurrence = parts.toRecurrence(start, zone, occurrence)
     return when {
         rule.isBlank() -> Repeat.None
         recurrence == null -> Repeat.Raw(rule)
@@ -92,12 +99,16 @@ internal fun parseRepeat(rule: String, start: LocalDateTime, zone: ZoneId): Repe
     }
 }
 
-private fun Map<String, String>.toRecurrence(start: LocalDateTime, zone: ZoneId): Recurrence? {
+private fun Map<String, String>.toRecurrence(
+    start: LocalDateTime,
+    zone: ZoneId,
+    occurrence: ZonedDateTime?,
+): Recurrence? {
     val frequency = Frequency.entries.find { it.name.equals(this[FREQ], ignoreCase = true) }
     val interval = this[INTERVAL]?.let { it.toIntOrNull() ?: 0 } ?: 1
     val codes = this[BY_DAY].orEmpty().split(',').filter { it.isNotBlank() }
     val days = codes.mapNotNull { code -> DAY_CODES.entries.find { it.value == code.uppercase() }?.key }
-    val end = repeatEnd(start, zone)
+    val end = repeatEnd(start, zone, occurrence)
     val hasValidDays = days.size == codes.size && (days.isEmpty() || frequency == Frequency.Weekly)
     val draft = frequency?.let { Recurrence(frequency = it, interval = interval, days = days.toSet()) }
     val isSupported = interval >= 1 && hasValidDays && draft != null && isPlain(draft, start.toLocalDate())
@@ -128,11 +139,16 @@ private fun Map<String, String>.isWeekStartIdle(recurrence: Recurrence, start: L
     return weekStart == null || weekStart == DAY_CODES[DayOfWeek.MONDAY] || !(isSkippingWeeks && hasOtherDays)
 }
 
-private fun Map<String, String>.repeatEnd(start: LocalDateTime, zone: ZoneId): RepeatEnd? {
+private fun Map<String, String>.repeatEnd(
+    start: LocalDateTime,
+    zone: ZoneId,
+    occurrence: ZonedDateTime?,
+): RepeatEnd? {
     val until = this[UNTIL]
     val count = this[COUNT]
+    val untilDate = until?.let { parseUntil(text = it, start = start, zone = zone, occurrence = occurrence) }
     return when {
-        until != null -> parseUntil(until, start, zone)?.let(RepeatEnd::Until)
+        until != null -> untilDate?.let(RepeatEnd::Until)
         count != null -> count.toIntOrNull()?.takeIf { it > 0 }?.let(RepeatEnd::Count)
         else -> RepeatEnd.Never
     }
@@ -140,12 +156,24 @@ private fun Map<String, String>.repeatEnd(start: LocalDateTime, zone: ZoneId): R
 
 // The last day the series happens on. A cutoff before the event starts that day leaves the day out. The two are
 // compared as moments: in the hour a clock change repeats, the later moment can show the earlier clock time.
-private fun parseUntil(text: String, start: LocalDateTime, zone: ZoneId): LocalDate? = try {
+private fun parseUntil(
+    text: String,
+    start: LocalDateTime,
+    zone: ZoneId,
+    occurrence: ZonedDateTime?,
+): LocalDate? = try {
     if (text.length == DATE_LENGTH) {
         LocalDate.parse(text, DateTimeFormatter.BASIC_ISO_DATE)
     } else {
         val cutoff = LocalDateTime.parse(text, UNTIL_FORMAT).atOffset(ZoneOffset.UTC).atZoneSameInstant(zone)
-        val lastStart = cutoff.toLocalDate().atTime(start.toLocalTime()).atZone(zone)
+        val isSameClock = occurrence != null &&
+            cutoff.toLocalDate() == occurrence.toLocalDate() &&
+            occurrence.toLocalTime() == start.toLocalTime()
+        val lastStart = if (isSameClock) {
+            occurrence
+        } else {
+            cutoff.toLocalDate().atTime(start.toLocalTime()).atZone(zone)
+        }
         cutoff.toLocalDate().minusDays(if (lastStart.isAfter(cutoff)) 1 else 0)
     }
 } catch (_: DateTimeParseException) {
@@ -158,5 +186,11 @@ private fun parseUntil(text: String, start: LocalDateTime, zone: ZoneId): LocalD
  */
 internal fun EventDetail.repeat(fallback: ZoneId): Repeat {
     val own = storedZone(fallback)
-    return if (dates.isBlank()) parseRepeat(rule, instance.startAt(own), own) else Repeat.Raw(rule)
+    val first = Instant.ofEpochMilli(seriesStart).atZone(own).toLocalDateTime()
+    val occurrence = Instant.ofEpochMilli(instance.begin).atZone(own)
+    return if (dates.isBlank()) {
+        parseRepeat(rule = rule, start = first, zone = own, occurrence = occurrence)
+    } else {
+        Repeat.Raw(rule)
+    }
 }

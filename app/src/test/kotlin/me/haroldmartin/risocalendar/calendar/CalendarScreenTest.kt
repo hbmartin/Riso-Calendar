@@ -26,13 +26,14 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CompletableDeferred
 import me.haroldmartin.riso.RisoPaletteColor
 import me.haroldmartin.risocalendar.App
 import me.haroldmartin.risocalendar.AppHost
@@ -42,7 +43,10 @@ import me.haroldmartin.risocalendar.data.EditTarget
 import me.haroldmartin.risocalendar.data.EventDetail
 import me.haroldmartin.risocalendar.data.EventDraft
 import me.haroldmartin.risocalendar.data.EventInstance
+import me.haroldmartin.risocalendar.data.Frequency
 import me.haroldmartin.risocalendar.diagnostics.SampleCalendar
+import me.haroldmartin.risocalendar.editor.repeating
+import me.haroldmartin.risocalendar.editor.startingOn
 import me.haroldmartin.risocalendar.settings.Settings
 import me.haroldmartin.risocalendar.settings.SettingsModel
 import me.haroldmartin.risocalendar.settings.SettingsStore
@@ -55,8 +59,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
-import kotlinx.coroutines.CompletableDeferred
 
 private const val LANDSCAPE = "w1280dp-h800dp-land-mdpi"
 private const val PORTRAIT = "w800dp-h1280dp-port-mdpi"
@@ -431,6 +437,22 @@ class CalendarScreenTest {
     @Test
     @Config(qualifiers = SMALL)
     fun aFailedSaveIsToldInTheSmallEditor() = aFailedSaveIsToldInTheEditor()
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun aSeriesTheClocksWouldShiftSaysWhyItCannotBeSaved() {
+        show()
+        val gap = LocalDateTime.of(2026, 3, 8, 2, 30)
+        val edit = { change: (EventDraft) -> EventDraft -> ui.runOnUiThread { model.onAction(Write.Change(change)) } }
+        ui.runOnUiThread { model.onAction(Write.New(gap)) }
+        edit { it.copy(title = "Backup", zone = ZoneId.of("America/New_York")).repeating(Frequency.Daily) }
+        val reason = "The clocks skip this time on the first day of the series. Choose another time or day."
+        ui.onNodeWithText(reason).assertExists()
+        ui.onNodeWithText("Save").assertIsNotEnabled()
+        edit { it.startingOn(LocalDate.of(2026, 3, 9)) }
+        ui.onNodeWithText(reason).assertDoesNotExist()
+        ui.onNodeWithText("Save").assertIsEnabled()
+    }
 
     @Test
     @Config(qualifiers = PORTRAIT)

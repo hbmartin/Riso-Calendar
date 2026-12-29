@@ -102,7 +102,9 @@ private fun ColumnScope.WhenRows(form: EditorForm) {
         form = form,
         pages = EditorPage.EndDate to EditorPage.EndTime,
     )
-    if (Problem.EndsBeforeStart in form.editor.problems()) ProblemText(R.string.problem_ends_first)
+    val problems = form.editor.problems()
+    if (Problem.EndsBeforeStart in problems) ProblemText(R.string.problem_ends_first)
+    if (Problem.StartSkipped in problems) ProblemText(R.string.problem_start_skipped)
     if (!draft.isAllDay) {
         FieldRow(
             label = stringResource(R.string.time_zone),

@@ -1,8 +1,8 @@
 package me.haroldmartin.risocalendar.editor
 
+import me.haroldmartin.risocalendar.data.ChosenDays
 import me.haroldmartin.risocalendar.data.EditTarget
 import me.haroldmartin.risocalendar.data.EventDraft
-import me.haroldmartin.risocalendar.data.Frequency
 import me.haroldmartin.risocalendar.data.Recurrence
 import me.haroldmartin.risocalendar.data.Repeat
 import me.haroldmartin.risocalendar.data.moved
@@ -43,10 +43,16 @@ internal fun EventDraft.startingAt(moment: LocalDateTime, target: EditTarget? = 
     return copy(start = moment, end = newEnd)
 }
 
-/** Moves the event to start on [date], at the same time of day. The weekdays it repeats on move with it. */
-internal fun EventDraft.startingOn(date: LocalDate, target: EditTarget? = null): EventDraft =
-    startingAt(date.atTime(start.toLocalTime()), target)
-        .editingRepeat { it.moved(start.dayOfWeek, date.dayOfWeek) }
+/**
+ * Moves the event to start on [date], at the same time of day. The weekdays it repeats on move with it. They are always
+ * worked out from the ones that were chosen, so moving the event back brings those back.
+ */
+internal fun EventDraft.startingOn(date: LocalDate, target: EditTarget? = null): EventDraft {
+    val chosen = chosenDays ?: ChosenDays(start.toLocalDate(), recurrence?.days.orEmpty())
+    return startingAt(date.atTime(start.toLocalTime()), target)
+        .editingRepeat { it.copy(days = chosen.days).moved(chosen.date.dayOfWeek, date.dayOfWeek) }
+        .copy(chosenDays = chosen.takeIf { it.days.isNotEmpty() && it.date != date })
+}
 
 /** Starts the event at [time] on the same day. */
 internal fun EventDraft.startingAtTime(time: LocalTime, target: EditTarget? = null): EventDraft =
@@ -60,18 +66,6 @@ internal fun EventDraft.endingAtTime(time: LocalTime): EventDraft = copy(end = e
 
 /** The repeat rule being edited, when the event repeats on a schedule this editor understands. */
 internal val EventDraft.recurrence: Recurrence? get() = (repeat as? Repeat.Rule)?.recurrence
-
-/** Repeats every [frequency], keeping the interval and the end already chosen. Null stops the repeat. */
-internal fun EventDraft.repeating(frequency: Frequency?): EventDraft {
-    val current = recurrence ?: Recurrence(Frequency.Weekly)
-    val days = if (frequency == Frequency.Weekly) current.days else emptySet()
-    val rule = frequency?.let { Repeat.Rule(current.copy(frequency = it, days = days)) }
-    return copy(repeat = rule ?: Repeat.None)
-}
-
-/** Applies [edit] to the repeat rule, when there is one. */
-internal fun EventDraft.editingRepeat(edit: (Recurrence) -> Recurrence): EventDraft =
-    recurrence?.let { copy(repeat = Repeat.Rule(edit(it))) } ?: this
 
 /** Whether this looks like an address an invitation could be sent to. */
 internal fun String.isEmail(): Boolean = EMAIL.matches(trim())

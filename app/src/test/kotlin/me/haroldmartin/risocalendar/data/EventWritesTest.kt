@@ -165,6 +165,73 @@ class EventWritesTest {
         assertEquals(at("2026-12-11T10:00:00"), written().getAsLong(Events.DTSTART))
     }
 
+    // Stores a series that began on [first], moves its occurrence on [from] to [to] and gives the new start and rule.
+    private fun moving(rule: String, first: String, from: String, to: String): Pair<Long, String?> {
+        val stored = detail(begin = at("${from}T10:00:00"), rule = rule).copy(seriesStart = at("${first}T10:00:00"))
+        val (draft, target) = stored.opened(EditScope.AllEvents)
+        assertTrue(resolver.updateEvent(draft.startingOn(LocalDate.parse(to)), target))
+        return written().getAsLong(Events.DTSTART) to written().getAsString(Events.RRULE)
+    }
+
+    @Test
+    fun aSeriesEveryOtherWeekHappensOnTheDayItIsMovedTo() {
+        val rule = "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR"
+        // Weeks count from Monday, so the start has to be an even number of weeks before the chosen day.
+        val toTuesday = moving(rule, first = "2026-12-07", from = "2026-12-25", to = "2026-12-29")
+        assertEquals(at("2026-12-15T10:00:00") to "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,FR", toTuesday)
+        val toMonday = moving(rule, first = "2026-12-07", from = "2026-12-25", to = "2026-12-28")
+        assertEquals(at("2026-12-14T10:00:00") to rule, toMonday)
+        // A calendar can hold any interval. Such a series happens in its first week alone.
+        val rare = "FREQ=WEEKLY;INTERVAL=1000000000;BYDAY=MO"
+        val moved = moving(rare, first = "2026-12-07", from = "2026-12-07", to = "2026-12-14")
+        assertEquals(at("2026-12-14T10:00:00") to rare, moved)
+    }
+
+    @Test
+    fun aMonthlySeriesHappensOnTheDayItIsMovedTo() {
+        val monthly = "FREQ=MONTHLY"
+        val across = moving(monthly, first = "2026-01-28", from = "2026-02-28", to = "2026-03-01")
+        assertEquals(at("2026-02-01T10:00:00") to monthly, across)
+        // February has no 31st, so the series begins with the next month that has one.
+        val toLast = moving(monthly, first = "2026-02-28", from = "2026-03-28", to = "2026-03-31")
+        assertEquals(at("2026-03-31T10:00:00") to monthly, toLast)
+        val later = moving(monthly, first = "2026-02-15", from = "2026-12-15", to = "2026-12-20")
+        assertEquals(at("2026-02-20T10:00:00") to monthly, later)
+        val yearly = moving("FREQ=YEARLY", first = "2023-02-28", from = "2028-02-28", to = "2028-03-01")
+        assertEquals(at("2023-03-01T10:00:00") to "FREQ=YEARLY", yearly)
+    }
+
+    @Test
+    fun aSeriesTurnedIntoOneEventEndsWhenTheEditorSays() {
+        // The clocks go forward this night. The series is eight hours long, so its editor shows an end at six.
+        val night = detail(begin = at("2026-03-07T22:00:00"), rule = "FREQ=DAILY")
+        val stored = night.copy(instance = night.instance.copy(end = night.instance.begin + 8 * HOUR))
+        val (draft, target) = stored.opened(EditScope.AllEvents)
+        assertEquals(LocalDateTime.of(2026, 3, 8, 6, 0), draft.end)
+        assertTrue(resolver.updateEvent(draft.repeating(null), target))
+        assertEquals(at("2026-03-08T06:00:00"), written().getAsLong(Events.DTEND))
+    }
+
+    @Test
+    fun aSeriesCannotBeginAtATimeTheClocksSkip() {
+        // The first event would be at 03:30, and every later one with it.
+        val gap = LocalDateTime.of(2026, 3, 8, 2, 30)
+        val nightly = EventDraft(calendarId = 1, start = gap, end = gap.plusHours(2), zone = zone)
+            .repeating(Frequency.Daily)
+        assertEquals(setOf(Problem.StartSkipped), nightly.problems())
+        assertTrue(nightly.startingOn(LocalDate.of(2026, 3, 9)).problems().isEmpty())
+        assertTrue(nightly.repeating(null).problems().isEmpty())
+        // A later occurrence moved to 02:30 takes the first one, which was that morning, along.
+        val stored = detail(begin = at("2026-03-20T10:00:00"), rule = "FREQ=DAILY")
+        val old = stored.copy(seriesStart = at("2026-03-08T10:00:00"))
+        val (draft, target) = old.opened(EditScope.AllEvents)
+        assertEquals(setOf(Problem.StartSkipped), draft.startingAtTime(LocalTime.of(2, 30)).problems(target))
+        // An event that was already moved by the clocks can still be renamed.
+        val shifted = detail(begin = at("2026-03-08T03:30:00"), rule = "FREQ=DAILY")
+        val (same, kept) = shifted.copy(seriesStart = at("2026-03-01T02:30:00")).opened(EditScope.AllEvents)
+        assertTrue(same.copy(title = "Backup").problems(kept).isEmpty())
+    }
+
     @Test
     fun aSeriesEditedOnAClockChangeNightKeepsItsLength() {
         // This night is an hour short, so the usual eight hours from ten last until seven.

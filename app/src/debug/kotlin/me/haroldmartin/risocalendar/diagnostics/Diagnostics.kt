@@ -1,4 +1,4 @@
-package me.haroldmartin.einkapp.diagnostics
+package me.haroldmartin.risocalendar.diagnostics
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
@@ -31,15 +31,15 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import me.haroldmartin.einkapp.settings.SettingsScreen
-import me.haroldmartin.einkapp.settings.SettingsState
-import me.haroldmartin.einkapp.settings.Status
 import me.haroldmartin.riso.RisoButton
 import me.haroldmartin.riso.RisoPaging
 import me.haroldmartin.riso.RisoRadioGroup
 import me.haroldmartin.riso.RisoScaffold
 import me.haroldmartin.riso.RisoTheme
 import me.haroldmartin.riso.risoVerticalScroll
+import me.haroldmartin.risocalendar.settings.SettingsScreen
+import me.haroldmartin.risocalendar.settings.SettingsState
+import me.haroldmartin.risocalendar.settings.Status
 
 private enum class Fixture { Empty, Long, RTL, ReadFailure, WriteFailure }
 

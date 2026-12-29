@@ -45,13 +45,19 @@ internal fun EventDraft.startingAt(moment: LocalDateTime, target: EditTarget? = 
 
 /**
  * Moves the event to start on [date], at the same time of day. The weekdays it repeats on move with it. They are always
- * worked out from the ones that were chosen, so moving the event back brings those back.
+ * worked out from the ones that were chosen, so moving the event back brings those back. An event that has been on none
+ * of them leaves them as they are.
  */
 internal fun EventDraft.startingOn(date: LocalDate, target: EditTarget? = null): EventDraft {
     val chosen = chosenDays ?: ChosenDays(start.toLocalDate(), recurrence?.days.orEmpty())
+    val anchor = chosen.anchor ?: start.dayOfWeek.takeIf { it in chosen.days }
+    val isBack = date == chosen.date
     return startingAt(date.atTime(start.toLocalTime()), target)
-        .editingRepeat { it.copy(days = chosen.days).moved(chosen.date.dayOfWeek, date.dayOfWeek) }
-        .copy(chosenDays = chosen.takeIf { it.days.isNotEmpty() && it.date != date })
+        .editingRepeat { rule ->
+            val original = rule.copy(days = chosen.days)
+            if (isBack || anchor == null) original else original.moved(anchor, date.dayOfWeek)
+        }
+        .copy(chosenDays = chosen.copy(anchor = anchor).takeIf { it.days.isNotEmpty() && !isBack })
 }
 
 /** Starts the event at [time] on the same day. */

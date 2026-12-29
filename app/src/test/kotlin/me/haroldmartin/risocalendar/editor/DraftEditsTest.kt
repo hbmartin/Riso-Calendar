@@ -108,6 +108,20 @@ class DraftEditsTest {
     }
 
     @Test
+    fun aStartOutsideTheChosenWeekdaysLeavesThemAloneUntilItIsOnOne() {
+        val saturday = draft.startingOn(LocalDate.of(2027, 1, 2)).repeating(Frequency.Weekly).onWeekdays(WORK_DAYS)
+        assertEquals(WORK_DAYS, saturday.startingOn(LocalDate.of(2027, 1, 3)).recurrence?.days)
+        val monday = saturday.startingOn(LocalDate.of(2027, 1, 4))
+        assertEquals(WORK_DAYS, monday.recurrence?.days)
+        // From here on the event is one of the series, so the day it moves to has to be one too.
+        val sunday = monday.startingOn(LocalDate.of(2027, 1, 3))
+        val sundayToThursday = WORK_DAYS - DayOfWeek.FRIDAY + DayOfWeek.SUNDAY
+        assertEquals(sundayToThursday, sunday.recurrence?.days)
+        assertEquals(WORK_DAYS, sunday.startingOn(LocalDate.of(2027, 1, 4)).recurrence?.days)
+        assertEquals(saturday, sunday.startingOn(LocalDate.of(2027, 1, 2)))
+    }
+
+    @Test
     fun aSeriesIsJudgedByItsTimesOnTheClock() {
         // 01:15 comes after 01:30 on this one day, when the hour happens twice, and on no other day of the series.
         val first = LocalDateTime.of(2026, 11, 1, 1, 30)

@@ -116,8 +116,11 @@ internal sealed interface Repeat {
     data class Raw(val rule: String) : Repeat
 }
 
-/** The weekdays a series was given while its event was on [date]. A move works the new weekdays out from them. */
-internal data class ChosenDays(val date: LocalDate, val days: Set<DayOfWeek>)
+/**
+ * The weekdays a series was given while its event was on [date]. A move works the new weekdays out from them, counting
+ * from [anchor], which is the first of them the event was on. It is `null` while the event has been on none of them.
+ */
+internal data class ChosenDays(val date: LocalDate, val days: Set<DayOfWeek>, val anchor: DayOfWeek? = null)
 
 /**
  * The editable fields of an event. The event ID is `null` for a new event. For an all-day event the date of the end

@@ -57,9 +57,10 @@ internal data class GuestPermissions(
 )
 
 /**
- * Everything shown for one event. The rule is the raw recurrence rule, blank for a single event, and the series
- * starts at the first occurrence in epoch milliseconds. Reminders are minutes before the start. The event is
- * editable when the owner may change or delete it, and answerable when the owner was invited.
+ * Everything shown for one event. The rule is the raw recurrence rule, blank for a single event and for a series
+ * that only lists its dates. The series starts at the first occurrence in epoch milliseconds. Reminders are minutes
+ * before the start. The event is editable when the owner may change or delete it, and answerable when the owner
+ * was invited and may answer.
  */
 internal data class EventDetail(
     val instance: EventInstance,
@@ -139,8 +140,11 @@ internal data class EventDraft(
 /** Which occurrences of a repeating event a change applies to. */
 internal enum class EditScope { ThisEvent, AllEvents }
 
-/** The existing event a draft replaces. */
-internal data class EditTarget(val detail: EventDetail, val scope: EditScope)
+/**
+ * The existing event a draft replaces. The opened draft is what the editor first showed, so a save can leave alone
+ * what the user did not change.
+ */
+internal data class EditTarget(val detail: EventDetail, val scope: EditScope, val opened: EventDraft? = null)
 
 /** A half-open span of epoch milliseconds. */
 internal data class TimeRange(val begin: Long, val end: Long)

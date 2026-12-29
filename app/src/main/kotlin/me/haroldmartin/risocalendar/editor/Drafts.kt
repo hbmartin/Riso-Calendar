@@ -3,12 +3,12 @@ package me.haroldmartin.risocalendar.editor
 import me.haroldmartin.risocalendar.calendar.CalendarState
 import me.haroldmartin.risocalendar.data.CalendarInfo
 import me.haroldmartin.risocalendar.data.EditScope
-import me.haroldmartin.risocalendar.data.EditTarget
+import me.haroldmartin.risocalendar.data.EventDetail
 import me.haroldmartin.risocalendar.data.EventDraft
 import me.haroldmartin.risocalendar.data.Repeat
 import me.haroldmartin.risocalendar.data.endAt
 import me.haroldmartin.risocalendar.data.lastDay
-import me.haroldmartin.risocalendar.data.parseRepeat
+import me.haroldmartin.risocalendar.data.repeat
 import me.haroldmartin.risocalendar.data.startAt
 import me.haroldmartin.risocalendar.settings.EventDefaults
 import me.haroldmartin.risocalendar.settings.Settings
@@ -57,14 +57,13 @@ private fun String.toZone(): ZoneId? = try {
 }
 
 /**
- * The draft that edits this target's occurrence. A change to every event keeps the repeat rule; a change to one
- * occurrence cannot repeat. Guests leave out the calendar's own [owner], who always stays on the event.
+ * The draft that edits one occurrence ([EditScope.ThisEvent]) or every occurrence of this event. A change to every
+ * event keeps the repeat rule; a change to one occurrence cannot repeat. Guests leave out the calendar's own
+ * [owner], who always stays on the event.
  */
-internal fun EditTarget.toDraft(state: CalendarState, owner: String): EventDraft {
-    val instance = detail.instance
-    val zone = detail.zone.takeIf { !instance.isAllDay }?.toZone() ?: state.zone
+internal fun EventDetail.toDraft(scope: EditScope, state: CalendarState, owner: String): EventDraft {
+    val zone = zone.takeIf { !instance.isAllDay }?.toZone() ?: state.zone
     val start = instance.startAt(zone)
-    val isSeries = scope == EditScope.AllEvents
     return EventDraft(
         calendarId = instance.calendarId,
         start = if (instance.isAllDay) start.toLocalDate().atTime(MORNING_HOUR, 0) else start,
@@ -77,13 +76,13 @@ internal fun EditTarget.toDraft(state: CalendarState, owner: String): EventDraft
         eventId = instance.eventId,
         title = instance.title,
         isAllDay = instance.isAllDay,
-        repeat = if (isSeries) parseRepeat(detail.rule, start.toLocalDate(), zone) else Repeat.None,
+        repeat = if (scope == EditScope.AllEvents) repeat(zone) else Repeat.None,
         location = instance.location,
-        description = detail.description,
-        guests = detail.attendees.map { it.email }.filter { it.isNotBlank() && !it.equals(owner, ignoreCase = true) },
-        permissions = detail.permissions,
-        reminders = detail.reminders,
-        availability = detail.availability,
-        visibility = detail.visibility,
+        description = description,
+        guests = attendees.map { it.email }.filter { it.isNotBlank() && !it.equals(owner, ignoreCase = true) },
+        permissions = permissions,
+        reminders = reminders,
+        availability = availability,
+        visibility = visibility,
     )
 }

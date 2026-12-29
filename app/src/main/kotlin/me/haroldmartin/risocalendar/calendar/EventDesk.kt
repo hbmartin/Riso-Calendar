@@ -86,9 +86,10 @@ internal class EventDesk(private val current: MutableStateFlow<CalendarState>, p
         val state = current.value
         val detail = state.detail
         if (detail != null) {
-            val target = EditTarget(detail, scope)
             val owner = state.calendars.find { it.id == detail.instance.calendarId }?.ownerAccount.orEmpty()
-            current.update { it.copy(editor = EditorState(draft = target.toDraft(state, owner), target = target)) }
+            val draft = detail.toDraft(scope, state, owner)
+            val target = EditTarget(detail = detail, scope = scope, opened = draft)
+            current.update { it.copy(editor = EditorState(draft = draft, target = target)) }
             suggest()
         }
     }
@@ -141,7 +142,7 @@ internal class EventDesk(private val current: MutableStateFlow<CalendarState>, p
                 current.update { it.copy(editor = editor?.copy(draft = action.edit(editor.draft))) }
             }
             Write.Save -> {
-                if (editor != null && !editor.isSaving && editor.draft.problems().isEmpty()) save(editor)
+                if (editor != null && !editor.isSaving && editor.problems().isEmpty()) save(editor)
             }
             is Write.Close -> {
                 val isAsking = editor?.isDirty == true && !action.isForced

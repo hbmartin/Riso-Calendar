@@ -22,6 +22,9 @@ import me.haroldmartin.risocalendar.settings.Settings
 import me.haroldmartin.risocalendar.settings.TimeFormat
 import me.haroldmartin.risocalendar.settings.ViewOptions
 import me.haroldmartin.risocalendar.settings.WeekStart
+import me.haroldmartin.risocalendar.testing.FakeCalendar
+import me.haroldmartin.risocalendar.testing.MemorySettings
+import me.haroldmartin.risocalendar.testing.awaitUntil
 import me.haroldmartin.risocalendar.toLaunchRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

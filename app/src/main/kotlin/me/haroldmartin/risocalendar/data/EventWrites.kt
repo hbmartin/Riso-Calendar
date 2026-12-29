@@ -4,6 +4,7 @@ import android.content.ContentProviderOperation
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
+import android.net.Uri
 import android.provider.CalendarContract.Attendees
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Reminders
@@ -13,7 +14,8 @@ private const val BY_EVENT = "event_id=?"
 /** Adds [draft] with its reminders and guests as one change, so a failure leaves nothing half-written. */
 internal fun ContentResolver.insertEvent(draft: EventDraft): Boolean {
     val owner = ownerOf(draft.calendarId)
-    val event = draft.eventValues(seriesStart = draft.beginMillis()).apply {
+    val schedule = draft.schedule()
+    val event = draft.eventValues(schedule, seriesStart = schedule.begin).apply {
         put(Events.CALENDAR_ID, draft.calendarId)
         put(Events.STATUS, Events.STATUS_CONFIRMED)
     }
@@ -39,61 +41,80 @@ internal fun ContentResolver.insertEvent(draft: EventDraft): Boolean {
 
 /**
  * Changes a single event or a whole series. Editing a later occurrence of a series moves the first occurrence by
- * the same amount, so every occurrence shifts together.
+ * the same amount, so every occurrence shifts together. The save fails when the event is no longer there.
  */
 internal fun ContentResolver.updateEvent(draft: EventDraft, target: EditTarget): Boolean {
     val detail = target.detail
     val eventId = detail.instance.eventId
-    val shift = draft.beginMillis() - detail.instance.begin
+    val schedule = draft.schedule(target)
+    val shift = schedule.begin - detail.instance.begin
     val update = ContentProviderOperation.newUpdate(ContentUris.withAppendedId(Events.CONTENT_URI, eventId))
-        .withValues(draft.eventValues(seriesStart = detail.seriesStart + shift))
+        .withValues(draft.eventValues(schedule, seriesStart = detail.seriesStart + shift))
+        .withExpectedCount(1)
         .build()
-    return applyAll(listOf(update) + childOperations(eventId, draft, detail))
+    return applyAll(listOf(update) + childOperations(Owner.Stored(eventId), draft, detail))
 }
 
-/** Changes one occurrence of a series by storing an exception to it. */
+/**
+ * Changes one occurrence of a series by storing an exception to it. The exception starts with the series'
+ * reminders and guests, so only the differences are written, in the same change as the exception itself.
+ */
 internal fun ContentResolver.insertException(draft: EventDraft, target: EditTarget): Boolean {
     val detail = target.detail
-    val values = draft.exceptionValues(originalBegin = detail.instance.begin)
+    val values = draft.exceptionValues(draft.schedule(target), originalBegin = detail.instance.begin)
     val series = ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, detail.instance.eventId)
-    val exceptionId = insert(series, values)?.lastPathSegment?.toLongOrNull()
-    // The exception starts with the series' reminders and guests, so only the differences are written.
-    val children = exceptionId?.let { id -> childOperations(id, draft, detail) }
-    return children != null && (children.isEmpty() || applyAll(children))
+    val exception = ContentProviderOperation.newInsert(series).withValues(values).build()
+    return applyAll(listOf(exception) + childOperations(Owner.First, draft, detail))
+}
+
+// The event that reminders and guests belong to: one already stored, or the one the first operation of the same
+// change creates.
+private sealed interface Owner {
+    data class Stored(val eventId: Long) : Owner
+
+    data object First : Owner
+}
+
+private fun ContentProviderOperation.Builder.owned(by: Owner, column: String): ContentProviderOperation =
+    when (by) {
+        is Owner.Stored -> withValue(column, by.eventId)
+        Owner.First -> withValueBackReference(column, 0)
+    }.build()
+
+// A delete of the owner's rows that also match [where], whose first argument is the owner.
+private fun Owner.delete(uri: Uri, where: String, args: List<String>): ContentProviderOperation {
+    val delete = ContentProviderOperation.newDelete(uri)
+    return when (this) {
+        is Owner.Stored -> delete.withSelection(where, (listOf(eventId.toString()) + args).toTypedArray())
+        Owner.First -> delete.withSelection(where, (listOf("") + args).toTypedArray()).withSelectionBackReference(0, 0)
+    }.build()
 }
 
 private fun ContentResolver.childOperations(
-    eventId: Long,
+    owner: Owner,
     draft: EventDraft,
     detail: EventDetail,
 ): List<ContentProviderOperation> {
-    val owner = ownerOf(detail.instance.calendarId).lowercase()
+    val self = ownerOf(detail.instance.calendarId).lowercase()
     val existing = detail.attendees.map { it.email.lowercase() }.toSet()
     val wanted = draft.guests.map { it.lowercase() }.toSet()
-    val removed = existing - wanted - owner
+    val removed = existing - wanted - self
     val added = (wanted - existing).map(::guestValues)
-    val isOwnerMissing = wanted.isNotEmpty() && owner.isNotBlank() && owner !in existing
-    val people = if (isOwnerMissing) added + ownerValues(owner) else added
+    val isSelfMissing = wanted.isNotEmpty() && self.isNotBlank() && self !in existing
+    val people = if (isSelfMissing) added + ownerValues(self) else added
     val hasNewReminders = draft.reminders.sorted() != detail.reminders.sorted()
     val reminders = if (hasNewReminders) draft.reminders.map(::reminderValues) else emptyList()
-    val event = eventId.toString()
     val byGuest = "$BY_EVENT AND ${Attendees.ATTENDEE_EMAIL}=? COLLATE NOCASE"
     return buildList {
-        if (hasNewReminders) {
-            val clear = ContentProviderOperation.newDelete(Reminders.CONTENT_URI)
-            add(clear.withSelection(BY_EVENT, arrayOf(event)).build())
-        }
+        if (hasNewReminders) add(owner.delete(Reminders.CONTENT_URI, BY_EVENT, emptyList()))
         reminders.forEach { values ->
-            values.put(Reminders.EVENT_ID, eventId)
-            add(ContentProviderOperation.newInsert(Reminders.CONTENT_URI).withValues(values).build())
+            val insert = ContentProviderOperation.newInsert(Reminders.CONTENT_URI).withValues(values)
+            add(insert.owned(owner, Reminders.EVENT_ID))
         }
-        removed.forEach { email ->
-            val remove = ContentProviderOperation.newDelete(Attendees.CONTENT_URI)
-            add(remove.withSelection(byGuest, arrayOf(event, email)).build())
-        }
+        removed.forEach { email -> add(owner.delete(Attendees.CONTENT_URI, byGuest, listOf(email))) }
         people.forEach { values ->
-            values.put(Attendees.EVENT_ID, eventId)
-            add(ContentProviderOperation.newInsert(Attendees.CONTENT_URI).withValues(values).build())
+            val insert = ContentProviderOperation.newInsert(Attendees.CONTENT_URI).withValues(values)
+            add(insert.owned(owner, Attendees.EVENT_ID))
         }
     }
 }

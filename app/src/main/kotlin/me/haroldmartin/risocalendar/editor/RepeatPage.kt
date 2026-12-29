@@ -109,7 +109,7 @@ private fun ColumnScope.RuleFields(rule: Recurrence, form: EditorForm) {
             valueFormatter = { resources.getQuantityString(R.plurals.times, it, it) },
         )
     }
-    if (Problem.RepeatEndsBeforeStart in form.editor.draft.problems()) ProblemText(R.string.problem_repeat_ends_first)
+    if (Problem.RepeatEndsBeforeStart in form.editor.problems()) ProblemText(R.string.problem_repeat_ends_first)
 }
 
 // With no day chosen a weekly event repeats on the weekday it starts on, so that day shows as chosen.

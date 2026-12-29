@@ -81,7 +81,7 @@ internal fun EditorDialog(
     val save = RisoPickerAction(
         label = stringResource(R.string.save),
         onClick = { links.onAction(Write.Save) },
-        enabled = !editor.isSaving && editor.draft.problems().isEmpty(),
+        enabled = !editor.isSaving && editor.problems().isEmpty(),
     )
     // The dialog always has one pane, and the form splits itself in two. Riso Compose 0.4.0 fails with a Compose
     // runtime error when a pane that gains a text field moves between its one- and two-pane arrangements.

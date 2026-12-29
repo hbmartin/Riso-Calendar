@@ -15,15 +15,9 @@ internal fun Boolean.toFlag(): Int = if (this) 1 else 0
 // All-day events are stored as whole UTC days so they stay on the same date in every time zone.
 internal fun EventDraft.storedZone(): ZoneId = if (isAllDay) ZoneOffset.UTC else zone
 
-internal fun EventDraft.duration(): String {
-    val length = endMillis() - beginMillis()
+private fun EventDraft.duration(schedule: Schedule): String {
+    val length = schedule.end - schedule.begin
     return if (isAllDay) "P${length / MILLIS_IN_DAY}D" else "P${length / MILLIS_IN_SECOND}S"
-}
-
-private fun EventDraft.rule(): String? = when (val choice = repeat) {
-    Repeat.None -> null
-    is Repeat.Raw -> choice.rule
-    is Repeat.Rule -> choice.recurrence.toRule(storedZone())
 }
 
 internal fun Availability.toColumn(): Int =
@@ -35,9 +29,17 @@ internal fun Visibility.toColumn(): Int = when (this) {
     Visibility.Private -> Events.ACCESS_PRIVATE
 }
 
-// A repeating event stores its length and rule and no end; a single event stores its end.
-internal fun EventDraft.eventValues(seriesStart: Long): ContentValues = ContentValues().apply {
-    val rule = rule()
+private fun ContentValues.putGuestRights(permissions: GuestPermissions) {
+    put(Events.GUESTS_CAN_MODIFY, permissions.isModifyAllowed.toFlag())
+    put(Events.GUESTS_CAN_INVITE_OTHERS, permissions.isInviteAllowed.toFlag())
+    put(Events.GUESTS_CAN_SEE_GUESTS, permissions.isGuestListVisible.toFlag())
+}
+
+/**
+ * The stored fields of this draft. A repeating event stores its length and rule and no end, and starts at
+ * [seriesStart]. A single event stores its end and no dates of a series.
+ */
+internal fun EventDraft.eventValues(schedule: Schedule, seriesStart: Long): ContentValues = ContentValues().apply {
     put(Events.TITLE, title.trim())
     put(Events.EVENT_LOCATION, location.trim())
     put(Events.DESCRIPTION, description.trim())
@@ -47,18 +49,17 @@ internal fun EventDraft.eventValues(seriesStart: Long): ContentValues = ContentV
     put(Events.ACCESS_LEVEL, visibility.toColumn())
     put(Events.HAS_ALARM, reminders.isNotEmpty().toFlag())
     put(Events.HAS_ATTENDEE_DATA, 1)
-    put(Events.GUESTS_CAN_MODIFY, permissions.isModifyAllowed.toFlag())
-    put(Events.GUESTS_CAN_INVITE_OTHERS, permissions.isInviteAllowed.toFlag())
-    put(Events.GUESTS_CAN_SEE_GUESTS, permissions.isGuestListVisible.toFlag())
-    if (rule == null) {
-        put(Events.DTSTART, beginMillis())
-        put(Events.DTEND, endMillis())
+    putGuestRights(permissions)
+    if (schedule.rule == null) {
+        put(Events.DTSTART, schedule.begin)
+        put(Events.DTEND, schedule.end)
         putNull(Events.DURATION)
         putNull(Events.RRULE)
+        putNull(Events.RDATE)
     } else {
         put(Events.DTSTART, seriesStart)
-        put(Events.DURATION, duration())
-        put(Events.RRULE, rule)
+        put(Events.DURATION, duration(schedule))
+        put(Events.RRULE, schedule.rule.ifBlank { null })
         putNull(Events.DTEND)
     }
 }
@@ -83,15 +84,17 @@ internal fun ownerValues(email: String): ContentValues = ContentValues().apply {
 }
 
 /** The fields an exception to a series may replace for the occurrence that began at [originalBegin]. */
-internal fun EventDraft.exceptionValues(originalBegin: Long): ContentValues = ContentValues().apply {
-    put(Events.ORIGINAL_INSTANCE_TIME, originalBegin)
-    put(Events.TITLE, title.trim())
-    put(Events.EVENT_LOCATION, location.trim())
-    put(Events.DESCRIPTION, description.trim())
-    put(Events.DTSTART, beginMillis())
-    put(Events.DURATION, duration())
-    put(Events.ALL_DAY, isAllDay.toFlag())
-    put(Events.EVENT_TIMEZONE, storedZone().id)
-    put(Events.AVAILABILITY, availability.toColumn())
-    put(Events.ACCESS_LEVEL, visibility.toColumn())
-}
+internal fun EventDraft.exceptionValues(schedule: Schedule, originalBegin: Long): ContentValues =
+    ContentValues().apply {
+        put(Events.ORIGINAL_INSTANCE_TIME, originalBegin)
+        put(Events.TITLE, title.trim())
+        put(Events.EVENT_LOCATION, location.trim())
+        put(Events.DESCRIPTION, description.trim())
+        put(Events.DTSTART, schedule.begin)
+        put(Events.DURATION, duration(schedule))
+        put(Events.ALL_DAY, isAllDay.toFlag())
+        put(Events.EVENT_TIMEZONE, storedZone().id)
+        put(Events.AVAILABILITY, availability.toColumn())
+        put(Events.ACCESS_LEVEL, visibility.toColumn())
+        putGuestRights(permissions)
+    }

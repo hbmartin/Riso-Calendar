@@ -3,12 +3,13 @@ package me.haroldmartin.risocalendar.data
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RecurrenceTest {
     private val zone = ZoneId.of("America/Los_Angeles")
-    private val start = LocalDate.of(2026, 12, 29)
+    private val start = LocalDate.of(2026, 12, 29).atTime(10, 0)
 
     private fun roundTrip(recurrence: Recurrence) {
         assertEquals(Repeat.Rule(recurrence), parseRepeat(recurrence.toRule(zone), start, zone))
@@ -65,5 +66,66 @@ class RecurrenceTest {
             "FREQ=DAILY;UNTIL=soon",
             "FREQ=DAILY;INTERVAL=x",
         ).forEach { rule -> assertEquals(Repeat.Raw(rule), parseRepeat(rule, start, zone)) }
+    }
+
+    @Test
+    fun keepsRulesWhoseExtraPartsLimitTheSeries() {
+        listOf(
+            // Daily, but only on the 29th or only in December.
+            "FREQ=DAILY;BYMONTHDAY=29",
+            "FREQ=DAILY;BYMONTH=12",
+            "FREQ=WEEKLY;BYMONTH=12",
+            "FREQ=MONTHLY;BYMONTH=12",
+            // The 29th of every month of the year.
+            "FREQ=YEARLY;BYMONTHDAY=29",
+            // The week's first day decides which Sundays fall in the weeks that count.
+            "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,SU;WKST=SU",
+        ).forEach { rule -> assertEquals(rule, Repeat.Raw(rule), parseRepeat(rule, start, zone)) }
+    }
+
+    @Test
+    fun readsDatesTheRuleOnlyRepeats() {
+        val yearly = Repeat.Rule(Recurrence(Frequency.Yearly))
+        assertEquals(yearly, parseRepeat("FREQ=YEARLY;BYMONTH=12", start, zone))
+        assertEquals(yearly, parseRepeat("FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=29", start, zone))
+        val everyOtherTuesday = Recurrence(Frequency.Weekly, interval = 2, days = setOf(DayOfWeek.TUESDAY))
+        assertEquals(
+            Repeat.Rule(everyOtherTuesday),
+            parseRepeat("FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;WKST=SU", start, zone),
+        )
+    }
+
+    @Test
+    fun aCutoffBeforeTheStartTimeLeavesThatDayOut() {
+        // 17:00 UTC is 09:00 in Los Angeles, an hour before the event starts.
+        val early = parseRepeat("FREQ=DAILY;UNTIL=20270105T170000Z", start, zone)
+        assertEquals(Repeat.Rule(Recurrence(Frequency.Daily, end = RepeatEnd.Until(LocalDate.of(2027, 1, 4)))), early)
+        val atStart = parseRepeat("FREQ=DAILY;UNTIL=20270105T180000Z", start, zone)
+        assertEquals(Repeat.Rule(Recurrence(Frequency.Daily, end = RepeatEnd.Until(LocalDate.of(2027, 1, 5)))), atStart)
+    }
+
+    @Test
+    fun anAllDaySeriesEndsOnItsStoredDay() {
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val day = LocalDate.of(2026, 12, 29)
+        val begin = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val instance = EventInstance(
+            eventId = 1,
+            calendarId = 1,
+            title = "Trip",
+            location = "",
+            begin = begin,
+            end = begin + 86_400_000L,
+            isAllDay = true,
+            rsvp = Rsvp.None,
+            isRecurring = true,
+            organizer = "",
+        )
+        val stored = EventDetail(instance, rule = "FREQ=DAILY;UNTIL=20270101T235959Z")
+        val expected = Repeat.Rule(Recurrence(Frequency.Daily, end = RepeatEnd.Until(LocalDate.of(2027, 1, 1))))
+        assertEquals(expected, stored.repeat(tokyo))
+        assertEquals(expected, stored.repeat(zone))
+        // A series that lists its dates has no rule to read and is kept as it is.
+        assertEquals(Repeat.Raw(""), stored.copy(rule = "").repeat(tokyo))
     }
 }

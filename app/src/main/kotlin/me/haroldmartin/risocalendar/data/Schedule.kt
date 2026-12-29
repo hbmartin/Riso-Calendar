@@ -31,7 +31,8 @@ internal data class Schedule(val begin: Long, val end: Long, val rule: String?)
 /**
  * What to store for this draft when it replaces [target]. A start, an end or a repeat the user left alone keeps
  * exactly what the calendar holds. Working them out again from the fields could move an event in the hour a clock
- * change repeats, or drop a part of the rule the fields cannot show.
+ * change repeats, or drop a part of the rule the fields cannot show. The end only counts as left alone while the
+ * start is: moving the start sets the end again, even where it reads the same as before.
  */
 internal fun EventDraft.schedule(target: EditTarget? = null): Schedule {
     val fresh = Schedule(begin = beginMillis(), end = endMillis(), rule = ruleFromFields())
@@ -49,7 +50,7 @@ private fun EventDraft.kept(fresh: Schedule, stored: EventDetail, opened: EventD
     val isRuleKept = isStartKept && repeat is Repeat.Rule && opened.repeat == repeat && stored.rule.isNotBlank()
     return Schedule(
         begin = if (isStartKept) stored.instance.begin else beginMillisPreferring(stored.instance.begin),
-        end = if (opened.end == end) stored.instance.end else fresh.end,
+        end = if (isStartKept && opened.end == end) stored.instance.end else fresh.end,
         rule = if (isRuleKept) stored.rule else fresh.rule,
     )
 }

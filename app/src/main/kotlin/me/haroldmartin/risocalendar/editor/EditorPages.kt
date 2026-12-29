@@ -11,12 +11,15 @@ import java.time.LocalTime
 internal fun EditorPageContent(page: EditorPage, form: EditorForm) {
     val draft = form.editor.draft
     val until = (draft.recurrence?.end as? RepeatEnd.Until)?.date ?: draft.start.toLocalDate()
-    val onStart = { time: LocalTime -> form.onChange { it.startingAtTime(time) } }
+    val target = form.editor.target
+    val onStart = { time: LocalTime -> form.onChange { it.startingAtTime(time, target) } }
     val onEnd = { time: LocalTime -> form.onChange { it.endingAtTime(time) } }
     when (page) {
         EditorPage.Form -> Unit
         EditorPage.Calendar -> CalendarPage(form)
-        EditorPage.StartDate -> DateStep(draft.start.toLocalDate(), page, form) { old, day -> old.startingOn(day) }
+        EditorPage.StartDate -> DateStep(draft.start.toLocalDate(), page, form) { old, day ->
+            old.startingOn(day, target)
+        }
         EditorPage.EndDate -> DateStep(draft.end.toLocalDate(), page, form) { old, day -> old.endingOn(day) }
         EditorPage.StartTime -> TimePage(draft.start.toLocalTime(), form, onStart)
         EditorPage.EndTime -> TimePage(draft.end.toLocalTime(), form, onEnd)

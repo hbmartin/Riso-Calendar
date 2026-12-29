@@ -4,6 +4,7 @@ import me.haroldmartin.risocalendar.data.EventDraft
 import me.haroldmartin.risocalendar.data.Frequency
 import me.haroldmartin.risocalendar.data.Recurrence
 import me.haroldmartin.risocalendar.data.Repeat
+import me.haroldmartin.risocalendar.data.moved
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -26,8 +27,9 @@ internal fun EventDraft.startingAt(moment: LocalDateTime): EventDraft {
     return copy(start = moment, end = moment.plus(if (length.isNegative) Duration.ZERO else length))
 }
 
-/** Moves the event to start on [date], at the same time of day. */
-internal fun EventDraft.startingOn(date: LocalDate): EventDraft = startingAt(date.atTime(start.toLocalTime()))
+/** Moves the event to start on [date], at the same time of day. The weekdays it repeats on move with it. */
+internal fun EventDraft.startingOn(date: LocalDate): EventDraft =
+    startingAt(date.atTime(start.toLocalTime())).editingRepeat { it.moved(start.dayOfWeek, date.dayOfWeek) }
 
 /** Starts the event at [time] on the same day. */
 internal fun EventDraft.startingAtTime(time: LocalTime): EventDraft = startingAt(start.toLocalDate().atTime(time))

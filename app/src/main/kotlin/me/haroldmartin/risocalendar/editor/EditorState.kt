@@ -25,12 +25,17 @@ internal enum class Problem { EndsBeforeStart, RepeatEndsBeforeStart }
 internal val EditorState.isDirty: Boolean get() = draft != original
 
 /**
- * What stands in the way of saving this draft in place of [target]. Timed events are compared as they would be
- * stored: a start in the hour a clock change skips moves later, and unchanged times stay what the calendar holds.
+ * What stands in the way of saving this draft in place of [target]. Single timed events are compared as they would be
+ * stored: a start in the hour a clock change skips moves later, and unchanged times stay what the calendar holds. A
+ * series is compared by the clock, because the change affects only one of its days.
  */
 internal fun EventDraft.problems(target: EditTarget? = null): Set<Problem> = buildSet {
     val times = schedule(target)
-    val isBackwards = if (isAllDay) end.toLocalDate() < start.toLocalDate() else times.end < times.begin
+    val isBackwards = when {
+        isAllDay -> end.toLocalDate() < start.toLocalDate()
+        times.rule == null -> times.end < times.begin
+        else -> end < start
+    }
     if (isBackwards) add(Problem.EndsBeforeStart)
     val ending = (repeat as? Repeat.Rule)?.run { recurrence.end as? RepeatEnd.Until }
     if (ending != null && ending.date < start.toLocalDate()) add(Problem.RepeatEndsBeforeStart)

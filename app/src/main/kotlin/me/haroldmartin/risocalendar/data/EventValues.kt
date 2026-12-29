@@ -4,16 +4,13 @@ import android.content.ContentValues
 import android.provider.CalendarContract.Attendees
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Reminders
-import java.time.ZoneId
-import java.time.ZoneOffset
+import java.time.Duration
+import java.time.temporal.ChronoUnit
 
 private const val MILLIS_IN_SECOND = 1000L
 private const val MILLIS_IN_DAY = 86_400_000L
 
 internal fun Boolean.toFlag(): Int = if (this) 1 else 0
-
-// All-day events are stored as whole UTC days so they stay on the same date in every time zone.
-internal fun EventDraft.storedZone(): ZoneId = if (isAllDay) ZoneOffset.UTC else zone
 
 private fun EventDraft.duration(schedule: Schedule): String {
     val length = schedule.end - schedule.begin
@@ -33,6 +30,14 @@ private fun ContentValues.putGuestRights(permissions: GuestPermissions) {
     put(Events.GUESTS_CAN_MODIFY, permissions.isModifyAllowed.toFlag())
     put(Events.GUESTS_CAN_INVITE_OTHERS, permissions.isInviteAllowed.toFlag())
     put(Events.GUESTS_CAN_SEE_GUESTS, permissions.isGuestListVisible.toFlag())
+}
+
+// The length every occurrence of a series has by the clock. The one being edited can really last an hour more or less
+// when the clocks change during it, which says nothing about the others.
+private fun EventDraft.seriesDuration(): String = if (isAllDay) {
+    "P${ChronoUnit.DAYS.between(start.toLocalDate(), end.toLocalDate()) + 1}D"
+} else {
+    "P${Duration.between(start, end).seconds}S"
 }
 
 /**
@@ -58,7 +63,7 @@ internal fun EventDraft.eventValues(schedule: Schedule, seriesStart: Long): Cont
         putNull(Events.RDATE)
     } else {
         put(Events.DTSTART, seriesStart)
-        put(Events.DURATION, duration(schedule))
+        put(Events.DURATION, seriesDuration())
         put(Events.RRULE, schedule.rule.ifBlank { null })
         putNull(Events.DTEND)
     }

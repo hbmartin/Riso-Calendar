@@ -8,7 +8,11 @@ import android.provider.CalendarContract.Reminders
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import me.haroldmartin.risocalendar.calendar.CalendarState
 import me.haroldmartin.risocalendar.editor.Problem
+import me.haroldmartin.risocalendar.editor.endingAtTime
 import me.haroldmartin.risocalendar.editor.problems
+import me.haroldmartin.risocalendar.editor.repeating
+import me.haroldmartin.risocalendar.editor.startingAtTime
+import me.haroldmartin.risocalendar.editor.startingOn
 import me.haroldmartin.risocalendar.editor.toDraft
 import me.haroldmartin.risocalendar.testing.FakeCalendar
 import org.junit.Assert.assertEquals
@@ -19,8 +23,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 
@@ -49,7 +55,7 @@ class EventWritesTest {
     private fun detail(
         begin: Long = secondHalfPastOne,
         rule: String = "",
-        isRecurring: Boolean = rule.isNotBlank(),
+        dates: String = "",
     ): EventDetail {
         val instance = EventInstance(
             eventId = EVENT,
@@ -60,14 +66,16 @@ class EventWritesTest {
             end = begin + HOUR,
             isAllDay = false,
             rsvp = Rsvp.None,
-            isRecurring = isRecurring,
+            isRecurring = rule.isNotBlank() || dates.isNotBlank(),
             organizer = OWNER,
         )
         return EventDetail(
             instance = instance,
             zone = zone.id,
             rule = rule,
-            seriesStart = begin - 7 * 24 * HOUR,
+            dates = dates,
+            // A week earlier at the same time on the clock, which is what repeating means.
+            seriesStart = Instant.ofEpochMilli(begin).atZone(zone).minusWeeks(1).toInstant().toEpochMilli(),
             attendees = listOf(
                 Attendee(name = "", email = OWNER, rsvp = Rsvp.Accepted, isOrganizer = true),
                 Attendee(name = "", email = "ada@example.com", rsvp = Rsvp.Invited, isOrganizer = false),
@@ -115,20 +123,76 @@ class EventWritesTest {
         assertEquals("FREQ=DAILY;COUNT=3", calendar.writes.single().values?.getAsString(Events.RRULE))
     }
 
+    private fun at(text: String): Long = LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli()
+
+    private fun written() = requireNotNull(calendar.writes.last().values)
+
     @Test
     fun aMovedStartShiftsTheWholeSeries() {
-        val stored = detail(rule = "FREQ=DAILY")
-        val (draft, target) = stored.opened(EditScope.AllEvents)
+        val (draft, target) = detail(rule = "FREQ=DAILY").opened(EditScope.AllEvents)
         val later = draft.copy(start = draft.start.plusHours(2), end = draft.end.plusHours(2))
         assertTrue(resolver.updateEvent(later, target))
-        val values = requireNotNull(calendar.writes.single().values)
-        assertEquals(stored.seriesStart + 2 * HOUR, values.getAsLong(Events.DTSTART))
-        assertEquals("P3600S", values.getAsString(Events.DURATION))
+        // The first occurrence is a week earlier, before the clocks go back, and moves to the same time of day.
+        assertEquals(at("2026-10-25T03:30:00"), written().getAsLong(Events.DTSTART))
+        assertEquals("P3600S", written().getAsString(Events.DURATION))
+    }
+
+    @Test
+    fun aSeriesMovedAcrossAClockChangeKeepsItsTimeOfDay() {
+        val stored = detail(begin = at("2026-10-31T10:00:00"), rule = "FREQ=DAILY")
+        val (draft, target) = stored.opened(EditScope.AllEvents)
+        assertTrue(resolver.updateEvent(draft.startingOn(LocalDate.of(2026, 11, 2)), target))
+        assertEquals(at("2026-10-26T10:00:00"), written().getAsLong(Events.DTSTART))
+    }
+
+    @Test
+    fun aWeeklySeriesMovedToAnotherDayRepeatsOnThatDay() {
+        val stored = detail(begin = at("2026-12-29T10:00:00"), rule = "FREQ=WEEKLY;BYDAY=TU")
+        val (draft, target) = stored.opened(EditScope.AllEvents)
+        assertTrue(resolver.updateEvent(draft.startingOn(LocalDate.of(2026, 12, 30)), target))
+        assertEquals("FREQ=WEEKLY;BYDAY=WE", written().getAsString(Events.RRULE))
+        assertEquals(at("2026-12-23T10:00:00"), written().getAsLong(Events.DTSTART))
+    }
+
+    @Test
+    fun aSeriesMovedAmongItsOwnDaysStillStartsOnOneOfThem() {
+        val stored = detail(begin = at("2026-12-11T10:00:00"), rule = "FREQ=WEEKLY;BYDAY=MO,WE,FR")
+        val first = stored.copy(seriesStart = at("2026-12-07T10:00:00"))
+        val (draft, target) = first.opened(EditScope.AllEvents)
+        // Friday to Monday is three days, which would put the first event on a Thursday.
+        assertTrue(resolver.updateEvent(draft.startingOn(LocalDate.of(2026, 12, 14)), target))
+        assertEquals("FREQ=WEEKLY;BYDAY=MO,WE,FR", written().getAsString(Events.RRULE))
+        assertEquals(at("2026-12-11T10:00:00"), written().getAsLong(Events.DTSTART))
+    }
+
+    @Test
+    fun aSeriesEditedOnAClockChangeNightKeepsItsLength() {
+        // This night is an hour short, so the usual eight hours from ten last until seven.
+        val night = detail(begin = at("2026-03-07T22:00:00"), rule = "FREQ=DAILY")
+        val stored = night.copy(instance = night.instance.copy(end = night.instance.begin + 8 * HOUR))
+        val (draft, target) = stored.opened(EditScope.AllEvents)
+        assertTrue(resolver.updateEvent(draft.copy(title = "Night shift"), target))
+        assertEquals("P28800S", written().getAsString(Events.DURATION))
+        assertTrue(resolver.updateEvent(draft.startingAtTime(LocalTime.of(21, 0)), target))
+        assertEquals("P28800S", written().getAsString(Events.DURATION))
+        assertTrue(resolver.updateEvent(draft.endingAtTime(LocalTime.of(7, 0)), target))
+        assertEquals("P32400S", written().getAsString(Events.DURATION))
+    }
+
+    @Test
+    fun allDayEventsNameTheirZoneTheWayTheStorageAsks() {
+        val day = LocalDateTime.of(2026, 12, 29, 9, 0)
+        val draft = EventDraft(calendarId = 1, start = day, end = day.plusHours(1), zone = zone, isAllDay = true)
+        assertTrue(resolver.insertEvent(draft))
+        assertEquals("UTC", written().getAsString(Events.EVENT_TIMEZONE))
+        val (occurrence, target) = detail(rule = "FREQ=DAILY").opened(EditScope.ThisEvent)
+        assertTrue(resolver.insertException(occurrence.copy(isAllDay = true), target))
+        assertEquals("UTC", written().getAsString(Events.EVENT_TIMEZONE))
     }
 
     @Test
     fun aSeriesThatListsItsDatesKeepsThem() {
-        val (draft, target) = detail(isRecurring = true).opened(EditScope.AllEvents)
+        val (draft, target) = detail(dates = DATES).opened(EditScope.AllEvents)
         assertEquals(Repeat.Raw(""), draft.repeat)
         assertTrue(resolver.updateEvent(draft.copy(title = "Retro"), target))
         val values = requireNotNull(calendar.writes.single().values)
@@ -136,6 +200,36 @@ class EventWritesTest {
         assertEquals("P3600S", values.getAsString(Events.DURATION))
         assertFalse(values.containsKey(Events.RDATE))
         assertNull(values.getAsString(Events.RRULE))
+    }
+
+    @Test
+    fun aSeriesThatListsItsDatesIsNotMovedHalfway() {
+        listOf("", "FREQ=WEEKLY;BYDAY=SU").forEach { rule ->
+            val (draft, target) = detail(rule = rule, dates = DATES).opened(EditScope.AllEvents)
+            assertEquals(Repeat.Raw(rule), draft.repeat)
+            assertFalse(resolver.updateEvent(draft.startingAtTime(LocalTime.of(15, 0)), target))
+            assertTrue(calendar.writes.isEmpty())
+        }
+    }
+
+    @Test
+    fun aNewRepeatTakesThePlaceOfTheListedDates() {
+        val (draft, target) = detail(dates = DATES).opened(EditScope.AllEvents)
+        val weekly = draft.startingAtTime(LocalTime.of(15, 0)).repeating(Frequency.Weekly)
+        assertTrue(resolver.updateEvent(weekly, target))
+        assertEquals("FREQ=WEEKLY", written().getAsString(Events.RRULE))
+        assertTrue(written().containsKey(Events.RDATE))
+        assertNull(written().getAsString(Events.RDATE))
+        assertEquals(at("2026-10-25T15:00:00"), written().getAsLong(Events.DTSTART))
+    }
+
+    @Test
+    fun aRepeatIsReadInTheTimeZoneOfItsEvent() {
+        // The seventh in Tokyo is still the sixth here, where the rule would seem to name another day.
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val begin = LocalDateTime.of(2026, 12, 7, 9, 0).atZone(tokyo).toInstant().toEpochMilli()
+        val stored = detail(begin = begin, rule = "FREQ=MONTHLY;BYMONTHDAY=7").copy(zone = tokyo.id)
+        assertEquals(Repeat.Rule(Recurrence(Frequency.Monthly)), stored.repeat(zone))
     }
 
     @Test
@@ -230,6 +324,7 @@ class EventWritesTest {
 
     private companion object {
         const val EVENT = 7L
+        const val DATES = "20261101T093000Z,20261108T093000Z"
         const val QUARTER = HOUR / 4
     }
 }

@@ -39,6 +39,22 @@ internal val WORK_DAYS: Set<DayOfWeek> = setOf(
     DayOfWeek.FRIDAY,
 )
 
+/** The first day from [date] on that this recurrence can fall on, given the weekdays it names. */
+internal fun Recurrence.firstDayFrom(date: LocalDate): LocalDate = if (frequency == Frequency.Weekly) {
+    generateSequence(date) { it.plusDays(1) }.take(DAYS_IN_WEEK).find { it.dayOfWeek in days } ?: date
+} else {
+    date
+}
+
+/**
+ * Follows an event moved from the weekday [from] to the weekday [to]. Every weekday moves along by as much, unless the
+ * event already happens on the new one.
+ */
+internal fun Recurrence.moved(from: DayOfWeek, to: DayOfWeek): Recurrence {
+    val shift = (to.value - from.value).toLong()
+    return if (days.isEmpty() || to in days) this else copy(days = days.map { it.plus(shift) }.toSet())
+}
+
 /** Formats this recurrence as an RFC 5545 rule for an event whose times are in [zone]. */
 internal fun Recurrence.toRule(zone: ZoneId): String = buildList {
     add("$FREQ=${frequency.name.uppercase()}")
@@ -137,11 +153,10 @@ private fun parseUntil(text: String, start: LocalDateTime, zone: ZoneId): LocalD
 }
 
 /**
- * How this event repeats, read where its times are: [zone] for a timed event and UTC for an all-day one. A series
- * that lists its dates instead of following a rule is kept as it is.
+ * How this event repeats, read in the time zone it is stored in, or in [fallback] when it names none that is known
+ * here. A series that lists dates is kept as it is, because the editor's fields can't show the list.
  */
-internal fun EventDetail.repeat(zone: ZoneId): Repeat = if (rule.isBlank() && instance.isRecurring) {
-    Repeat.Raw(rule)
-} else {
-    parseRepeat(rule, instance.startAt(zone), if (instance.isAllDay) ZoneOffset.UTC else zone)
+internal fun EventDetail.repeat(fallback: ZoneId): Repeat {
+    val own = storedZone(fallback)
+    return if (dates.isBlank()) parseRepeat(rule, instance.startAt(own), own) else Repeat.Raw(rule)
 }

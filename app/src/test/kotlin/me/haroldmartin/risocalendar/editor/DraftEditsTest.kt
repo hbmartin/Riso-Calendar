@@ -15,6 +15,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 class DraftEditsTest {
@@ -43,6 +44,29 @@ class DraftEditsTest {
         assertEquals(start, longer.start)
         assertEquals(LocalDateTime.of(2026, 12, 30, 8, 0), longer.end)
         assertEquals(setOf(Problem.EndsBeforeStart), draft.endingAtTime(LocalTime.of(13, 0)).problems())
+    }
+
+    @Test
+    fun movingTheDateMovesTheChosenWeekdays() {
+        val tuesdays = draft.repeating(Frequency.Weekly).onWeekdays(setOf(DayOfWeek.TUESDAY))
+        val moved = tuesdays.startingOn(LocalDate.of(2026, 12, 30))
+        assertEquals(setOf(DayOfWeek.WEDNESDAY), moved.recurrence?.days)
+        assertEquals(tuesdays, moved.startingOn(LocalDate.of(2026, 12, 29)))
+        val pair = draft.repeating(Frequency.Weekly).onWeekdays(setOf(DayOfWeek.TUESDAY, DayOfWeek.SUNDAY))
+        val next = pair.startingOn(LocalDate.of(2026, 12, 30))
+        assertEquals(setOf(DayOfWeek.WEDNESDAY, DayOfWeek.MONDAY), next.recurrence?.days)
+        // A day the event already repeats on leaves the others alone.
+        val work = draft.repeating(Frequency.Weekly).onWeekdays(WORK_DAYS)
+        assertEquals(WORK_DAYS, work.startingOn(LocalDate.of(2027, 1, 4)).recurrence?.days)
+    }
+
+    @Test
+    fun aSeriesIsJudgedByItsTimesOnTheClock() {
+        // 02:30 is skipped on this one day, which says nothing about the other days of the series.
+        val gap = LocalDateTime.of(2026, 3, 8, 2, 30)
+        val skipped = draft.copy(start = gap, end = gap.plusMinutes(30), zone = ZoneId.of("America/New_York"))
+        assertEquals(setOf(Problem.EndsBeforeStart), skipped.problems())
+        assertTrue(skipped.repeating(Frequency.Daily).problems().isEmpty())
     }
 
     @Test

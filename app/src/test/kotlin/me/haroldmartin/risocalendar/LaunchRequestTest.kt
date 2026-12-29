@@ -82,4 +82,13 @@ class LaunchRequestTest {
         assertNull(Intent(event).putExtra("end", "bad").toLaunchRequest())
         assertNull(Intent(event).putExtra("event", "bad").toLaunchRequest())
     }
+
+    @Test
+    fun extrasThatCannotBeUnpackedAreIgnored() {
+        // Android 10 to 12 report an unknown serializable class this way.
+        val unreadable = object : Intent() {
+            override fun getStringExtra(name: String?): String? = throw RuntimeException("ClassNotFoundException")
+        }
+        assertNull(unreadable.toLaunchRequest())
+    }
 }

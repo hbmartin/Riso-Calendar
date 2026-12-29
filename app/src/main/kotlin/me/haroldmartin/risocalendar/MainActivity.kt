@@ -20,9 +20,12 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.DEFAULT_ARGS_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import me.haroldmartin.risocalendar.calendar.CalendarModel
@@ -41,6 +44,10 @@ import kotlinx.coroutines.launch
 
 private val CALENDAR_PERMISSIONS = arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
 
+// A saved state handle starts out with the extras of the intent. Any app can send those, so it starts empty instead.
+private fun CreationExtras.withoutIntentExtras(): CreationExtras =
+    MutableCreationExtras(this).apply { set(DEFAULT_ARGS_KEY, Bundle()) }
+
 class MainActivity :
     ComponentActivity(),
     Platform {
@@ -53,7 +60,7 @@ class MainActivity :
                 CalendarModel(
                     repository = calendarRepository(applicationContext),
                     settings = { settings.state.value.settings },
-                    saved = createSavedStateHandle(),
+                    saved = withoutIntentExtras().createSavedStateHandle(),
                     // Widgets follow a change made here at once, without waiting for the calendar to announce it.
                     onWritten = { refreshWidgets(applicationContext) },
                 )

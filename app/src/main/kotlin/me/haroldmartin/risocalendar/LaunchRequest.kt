@@ -2,7 +2,6 @@ package me.haroldmartin.risocalendar
 
 import android.content.Context
 import android.content.Intent
-import android.os.BadParcelableException
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.Year
@@ -85,7 +84,10 @@ private fun Intent.event(): LaunchRequest? {
     return if (isComplete && isShowable) LaunchRequest.Event(eventId, begin, end) else null
 }
 
-/** Reads a request back from an intent. Anything missing or out of range is ignored, whoever sent it. */
+/**
+ * Reads a request back from an intent. Anything missing, unreadable or out of range is ignored, whoever sent it.
+ * Extras another app packed can fail to unpack, and before Android 13 not every such failure has a type of its own.
+ */
 internal fun Intent.toLaunchRequest(): LaunchRequest? = try {
     when (getStringExtra(EXTRA_KIND)) {
         KIND_DAY -> day()
@@ -93,6 +95,6 @@ internal fun Intent.toLaunchRequest(): LaunchRequest? = try {
         KIND_NEW -> LaunchRequest.NewEvent
         else -> null
     }
-} catch (_: BadParcelableException) {
+} catch (_: RuntimeException) {
     null
 }

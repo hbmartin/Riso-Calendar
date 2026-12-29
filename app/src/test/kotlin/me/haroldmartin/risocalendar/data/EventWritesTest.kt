@@ -424,6 +424,27 @@ class EventWritesTest {
         assertEquals(secondHalfPastOne + 25 * MINUTE, values.getAsLong(Events.DTEND))
     }
 
+    @Test
+    fun anEndThatMovesIntoTheRepeatedHourKeepsTheLengthShown() {
+        // The stored end is in standard time, and the new one belongs to the summer time before the change.
+        val winter = LocalDateTime.of(2026, 12, 8, 10, 0).atZone(zone).toInstant().toEpochMilli()
+        val (moving, movedTarget) = detail(begin = winter).opened(EditScope.AllEvents)
+        val moved = moving.startingOn(LocalDate.of(2026, 11, 1)).startingAtTime(LocalTime.of(0, 30))
+        assertEquals(LocalDateTime.of(2026, 11, 1, 1, 30), moved.end)
+        assertTrue(resolver.updateEvent(moved, movedTarget))
+
+        val midnight = LocalDateTime.of(2026, 11, 1, 0, 30).atZone(zone).toInstant().toEpochMilli()
+        val long = detail(begin = midnight).run { copy(instance = instance.copy(end = midnight + 7 * HOUR / 2)) }
+        val (shortening, shortTarget) = long.opened(EditScope.AllEvents)
+        assertEquals(LocalDateTime.of(2026, 11, 1, 3, 0), shortening.end)
+        assertTrue(resolver.updateEvent(shortening.endingAtTime(LocalTime.of(1, 30)), shortTarget))
+
+        val lengths = calendar.writes.mapNotNull { it.values }.map {
+            it.getAsLong(Events.DTEND) - it.getAsLong(Events.DTSTART)
+        }
+        assertEquals(listOf(HOUR, HOUR), lengths)
+    }
+
     private companion object {
         const val EVENT = 7L
         const val DATES = "20261101T093000Z,20261108T093000Z"

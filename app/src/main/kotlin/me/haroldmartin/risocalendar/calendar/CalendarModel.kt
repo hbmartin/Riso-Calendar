@@ -100,6 +100,9 @@ internal class CalendarModel(
 
     private fun mode(): ViewMode = current.value.mode ?: settings().view.defaultView
 
+    private fun loadSettings() =
+        settings().run { LoadSettings(view.defaultView, isDeclinedShown = view.isDeclinedShown, hidden = hidden) }
+
     fun onAction(action: CalendarAction) {
         when (action) {
             is Nav -> {
@@ -124,7 +127,11 @@ internal class CalendarModel(
         }
         // Only actions that change the visible range or device clock reload. Typing, switching tabs, opening an
         // already-loaded event or queuing a launch request do not, and writes reload once stored.
-        if (action.needsReload()) loads.tryEmit(Unit)
+        // Switching tabs and opening an event in view still move the clock on, so finished events leave the agenda.
+        when {
+            action.needsReload() -> loads.tryEmit(Unit)
+            action is Nav || action is Pick.Open -> current.update { it.asOf(clock().millis()) }
+        }
     }
 
     /**
@@ -132,15 +139,15 @@ internal class CalendarModel(
      * saved settings are read, and not before: what a widget or a reminder asked for waits for the first call.
      */
     fun onSettingsChanged() {
-        val shown = settings()
-        val next = LoadSettings(shown.view.defaultView, shown.view.isDeclinedShown, shown.hidden)
         settled.value = true
-        if (loadedSettings.value != next) loads.tryEmit(Unit)
+        if (loadedSettings.value != loadSettings()) loads.tryEmit(Unit)
     }
 
     private suspend fun load() {
         val before = current.value
         if (before.access == Access.Granted) {
+            // Noted before reading, so a setting changed and changed back during the read is not taken for unchanged.
+            loadedSettings.value = loadSettings()
             val now = clock().millis()
             val loaded = Loaded(
                 calendars = repository.calendars(),
@@ -150,7 +157,6 @@ internal class CalendarModel(
                 now = now,
             )
             val shown = settings()
-            loadedSettings.value = LoadSettings(shown.view.defaultView, shown.view.isDeclinedShown, shown.hidden)
             current.update { it.with(loaded, shown) }
             current.value.selected?.let { desk.showDetail(it) }
             // Re-run any open search through the single search pipeline so reloads cannot race typing.

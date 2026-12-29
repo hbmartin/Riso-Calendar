@@ -38,11 +38,13 @@ private fun CalendarState.refreshed(old: EventInstance): EventInstance {
  * only what [settings] show, so a list is never cut short by events the screen then hides.
  */
 internal fun CalendarState.with(loaded: Loaded, settings: Settings): CalendarState {
+    val candidates = settings.visible(loaded.agenda)
     val next = copy(
         now = loaded.now,
         calendars = loaded.calendars,
         events = loaded.events.inOrder(zone),
-        agenda = upcoming(settings.visible(loaded.agenda), loaded.now),
+        agenda = upcoming(candidates, loaded.now),
+        agendaCandidates = candidates,
         invites = loaded.invites
             .asSequence()
             .filter { it.rsvp == Rsvp.Invited && it.calendarId !in settings.hidden }
@@ -54,6 +56,12 @@ internal fun CalendarState.with(loaded: Loaded, settings: Settings): CalendarSta
     )
     return next.copy(selected = selected?.let(next::refreshed))
 }
+
+/**
+ * Moves the clock on to [now]. Events that finished since then leave today's agenda and later ones move up into
+ * their place, as they do on a reload.
+ */
+internal fun CalendarState.asOf(now: Long): CalendarState = copy(now = now, agenda = upcoming(agendaCandidates, now))
 
 /** Opens [instance] in the side pane and, when asked, turns the calendar view to it. */
 internal fun CalendarState.opened(instance: EventInstance, mode: ViewMode, isRevealed: Boolean): CalendarState {

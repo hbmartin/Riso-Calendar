@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-private const val ACTION_REFRESH = "me.haroldmartin.risocalendar.widget.REFRESH"
+internal const val ACTION_REFRESH = "me.haroldmartin.risocalendar.widget.REFRESH"
 
 // Widgets outlive every screen, so their work belongs to the process rather than to an activity.
 private val work = processScope()

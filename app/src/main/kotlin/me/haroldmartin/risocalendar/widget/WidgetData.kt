@@ -99,12 +99,14 @@ internal class WidgetSource(
         return if (permission == PackageManager.PERMISSION_GRANTED) read(blank.copy(isReadable = true)) else blank
     }
 
-    private suspend fun read(blank: WidgetData): WidgetData {
-        val settings = try {
-            store.read()
-        } catch (_: IOException) {
-            Settings()
-        }
+    // Without the settings nobody knows which calendars are hidden, so no event is shown rather than a hidden one.
+    private suspend fun read(blank: WidgetData): WidgetData = try {
+        filled(blank, store.read())
+    } catch (_: IOException) {
+        blank
+    }
+
+    private suspend fun filled(blank: WidgetData, settings: Settings): WidgetData {
         val today = blank.today()
         // One read covers the agenda's days and every day the month grid shows.
         val grid = monthGrid(YearMonth.from(today), settings.view.weekStart.toDay()).flatten()

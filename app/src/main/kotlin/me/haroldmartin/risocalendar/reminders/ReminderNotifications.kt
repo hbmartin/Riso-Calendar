@@ -37,8 +37,16 @@ internal fun Context.createReminderChannel() {
     NotificationManagerCompat.from(this).createNotificationChannel(channel)
 }
 
-/** The reminder for [event]: its title, when and where it is, and a way to dismiss it. */
-internal fun Context.reminderNotification(event: EventInstance, settings: Settings, clock: Clock): Notification {
+/** How a reminder is drawn and whether it makes itself heard. */
+internal data class ReminderStyle(val settings: Settings, val clock: Clock, val isAlerting: Boolean = true)
+
+/**
+ * The reminder for [event]: its title, when and where it is, and a way to dismiss it. A later reminder for the same
+ * occurrence replaces the earlier one and alerts again. Showing the same reminder a second time stays quiet.
+ */
+internal fun Context.reminderNotification(event: EventInstance, style: ReminderStyle): Notification {
+    val settings = style.settings
+    val clock = style.clock
     val open = pendingLaunch(LaunchRequest.Event(eventId = event.eventId, begin = event.begin, end = event.end))
     return NotificationCompat.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_reminder)
@@ -46,7 +54,7 @@ internal fun Context.reminderNotification(event: EventInstance, settings: Settin
         .setContentText(detailsOf(event, settings, clock))
         .setWhen(event.beginIn(clock.zone))
         .setCategory(NotificationCompat.CATEGORY_EVENT)
-        .setOnlyAlertOnce(true)
+        .setOnlyAlertOnce(!style.isAlerting)
         .setAutoCancel(true)
         .setContentIntent(open)
         // Swiping the reminder away dismisses it in the calendar too, as the Dismiss button does.

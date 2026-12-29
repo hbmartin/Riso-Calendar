@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import java.time.DateTimeException
 import java.time.LocalDate
+import java.time.Year
+import java.time.ZoneOffset
 
 /** What a widget or a reminder notification asks the app to show when it opens. */
 internal sealed interface LaunchRequest {
@@ -26,6 +28,8 @@ private const val KIND_DAY = "day"
 private const val KIND_EVENT = "event"
 private const val KIND_NEW = "new"
 private const val MISSING = -1L
+private const val FIRST_YEAR = 1900
+private const val LAST_YEAR = 2200
 
 /**
  * An intent that opens the app on [request]. The data URI makes two requests distinct to PendingIntent, which
@@ -54,17 +58,27 @@ internal fun Context.launchIntent(request: LaunchRequest): Intent {
     }
 }
 
+// Days and moments outside these years are nothing a calendar shows, and the far ends of what the extras can hold
+// cannot be turned into dates at all.
+private val YEARS = FIRST_YEAR..LAST_YEAR
+private val MOMENTS = Year.of(FIRST_YEAR).atDay(1).utcMillis()..Year.of(LAST_YEAR + 1).atDay(1).utcMillis()
+
+private fun LocalDate.utcMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
 private fun Intent.day(): LaunchRequest? = try {
-    getLongExtra(EXTRA_DAY, MISSING).takeIf { it >= 0 }?.let { LaunchRequest.Day(LocalDate.ofEpochDay(it)) }
+    val date = if (hasExtra(EXTRA_DAY)) LocalDate.ofEpochDay(getLongExtra(EXTRA_DAY, 0)) else null
+    date?.takeIf { it.year in YEARS }?.let(LaunchRequest::Day)
 } catch (_: DateTimeException) {
     null
 }
 
 private fun Intent.event(): LaunchRequest? {
     val eventId = getLongExtra(EXTRA_EVENT, MISSING)
-    val begin = getLongExtra(EXTRA_BEGIN, MISSING)
-    val end = getLongExtra(EXTRA_END, MISSING)
-    return if (eventId >= 0 && begin >= 0 && end >= begin) LaunchRequest.Event(eventId, begin, end) else null
+    val begin = getLongExtra(EXTRA_BEGIN, 0)
+    val end = getLongExtra(EXTRA_END, 0)
+    val isComplete = hasExtra(EXTRA_BEGIN) && hasExtra(EXTRA_END) && eventId >= 0
+    val isShowable = begin in MOMENTS && end in MOMENTS && end >= begin
+    return if (isComplete && isShowable) LaunchRequest.Event(eventId, begin, end) else null
 }
 
 /** Reads a request back from an intent. Anything missing or out of range is ignored, whoever sent it. */

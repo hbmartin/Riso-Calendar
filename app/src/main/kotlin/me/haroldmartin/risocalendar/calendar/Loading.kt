@@ -55,6 +55,9 @@ internal fun CalendarState.with(loaded: Loaded, settings: Settings): CalendarSta
     return next.copy(selected = selected?.let(next::refreshed))
 }
 
+/** Moves the clock on to [now]. Events that finished since then leave today's agenda, as they do on a reload. */
+internal fun CalendarState.asOf(now: Long): CalendarState = copy(now = now, agenda = upcoming(agenda, now))
+
 /** Opens [instance] in the side pane and, when asked, turns the calendar view to it. */
 internal fun CalendarState.opened(instance: EventInstance, mode: ViewMode, isRevealed: Boolean): CalendarState {
     val day = if (instance.isOn(selectedDay, zone)) selectedDay else instance.firstDay(zone)

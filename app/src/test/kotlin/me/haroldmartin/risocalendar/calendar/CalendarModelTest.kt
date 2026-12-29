@@ -611,6 +611,31 @@ class CalendarModelTest {
     }
 
     @Test
+    fun aSettingChangedBackDuringAReadIsReadAgain() {
+        var gate = CompletableDeferred(Unit)
+        val ranges = CopyOnWriteArrayList<TimeRange>()
+        val slow = object : CalendarRepository by calendar {
+            override suspend fun instances(range: TimeRange, query: String): List<EventInstance> {
+                ranges += range
+                gate.await()
+                return calendar.instances(range, query)
+            }
+        }
+        settings = Settings(view = ViewOptions(defaultView = ViewMode.Year))
+        val model = granted(slow)
+        gate = CompletableDeferred()
+        settings = Settings(view = ViewOptions(defaultView = ViewMode.Month))
+        model.onSettingsChanged()
+        shadowOf(Looper.getMainLooper()).idle()
+        ranges.clear()
+        settings = Settings(view = ViewOptions(defaultView = ViewMode.Year))
+        model.onSettingsChanged()
+        gate.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(dayRange(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31), ZoneOffset.UTC) in ranges)
+    }
+
+    @Test
     fun aSearchLeavesOutHiddenCalendarsBeforeItIsCut() {
         val shown = granted().state.value.event("Dentist")
         val hidden = List(LIST_LIMIT) { shown.copy(eventId = 1000L + it, calendarId = 99) }
@@ -694,6 +719,31 @@ class CalendarModelTest {
         model.onSettingsChanged()
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(before + 1, watched.reads.get())
+    }
+
+    @Test
+    fun finishedEventsLeaveTheAgendaWithoutReadingTheCalendars() {
+        val watched = Watched()
+        val model = granted(watched)
+        val before = watched.reads.get()
+        val first = model.state.value.agenda.first { !it.isAllDay }
+        val second = model.state.value.agenda.first { !it.isAllDay && it.end > first.end }
+        clock = Clock.fixed(Instant.ofEpochMilli(first.end), ZoneOffset.UTC)
+        val switched = model.act(Nav.Tab(PaneTab.Calendars))
+        assertEquals(first.end, switched.now)
+        assertFalse(first in switched.agenda)
+        assertTrue(second in switched.agenda)
+        clock = Clock.fixed(Instant.ofEpochMilli(second.end), ZoneOffset.UTC)
+        assertFalse(second in model.act(Pick.Open(second, isRevealed = false)).agenda)
+        assertEquals(before, watched.reads.get())
+    }
+
+    @Test
+    fun anotherDaysAgendaKeepsItsEarlierEvents() {
+        val model = granted()
+        val earlier = model.act(Nav.Day(today.minusDays(1))).agenda
+        assertTrue(earlier.isNotEmpty())
+        assertEquals(earlier, model.act(Nav.Tab(PaneTab.Calendars)).agenda)
     }
 
     @Test

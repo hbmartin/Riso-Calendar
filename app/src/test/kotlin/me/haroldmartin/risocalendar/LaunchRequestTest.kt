@@ -69,4 +69,17 @@ class LaunchRequestTest {
         assertNull(Intent(event).apply { removeExtra("event") }.toLaunchRequest())
         assertNull(Intent(Intent.ACTION_VIEW).toLaunchRequest())
     }
+
+    @Test
+    fun wrongTypedExtrasAreIgnoredAndEpochZeroStillWorks() {
+        roundTrip(LaunchRequest.Day(LocalDate.of(1970, 1, 1)))
+        roundTrip(LaunchRequest.Event(eventId = 7, begin = 0L, end = 0L))
+        val day = app.launchIntent(LaunchRequest.Day(today))
+        assertNull(Intent(day).putExtra("day", "not-a-long").toLaunchRequest())
+        assertNull(Intent(day).putExtra("day", 123).toLaunchRequest())
+        val event = app.launchIntent(LaunchRequest.Event(eventId = 7, begin = today.millis(), end = today.millis() + 1))
+        assertNull(Intent(event).putExtra("begin", "bad").toLaunchRequest())
+        assertNull(Intent(event).putExtra("end", "bad").toLaunchRequest())
+        assertNull(Intent(event).putExtra("event", "bad").toLaunchRequest())
+    }
 }

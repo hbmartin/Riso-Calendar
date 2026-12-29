@@ -2,6 +2,7 @@ package me.haroldmartin.risocalendar.data
 
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
@@ -140,5 +141,76 @@ class RecurrenceTest {
         assertEquals(expected, stored.repeat(zone))
         // A series that lists its dates has no rule to read and is kept as it is.
         assertEquals(Repeat.Raw(""), stored.copy(rule = "", dates = "20261229,20270104").repeat(tokyo))
+    }
+
+    @Test
+    fun laterOccurrenceUsesSeriesStartForConstraints() {
+        fun detailAt(first: LocalDateTime, occurrence: LocalDateTime, rule: String): EventDetail {
+            val begin = occurrence.atZone(zone).toInstant().toEpochMilli()
+            val instance = EventInstance(
+                eventId = 1,
+                calendarId = 1,
+                title = "Standup",
+                location = "",
+                begin = begin,
+                end = begin + 3_600_000L,
+                isAllDay = false,
+                rsvp = Rsvp.None,
+                isRecurring = true,
+                organizer = "",
+            )
+            return EventDetail(
+                instance = instance,
+                zone = zone.id,
+                rule = rule,
+                seriesStart = first.atZone(zone).toInstant().toEpochMilli(),
+            )
+        }
+        val biweekly = "FREQ=WEEKLY;INTERVAL=2;BYDAY=SU;WKST=SU"
+        assertEquals(
+            Repeat.Raw(biweekly),
+            detailAt(LocalDate.of(2026, 12, 29).atTime(10, 0), LocalDate.of(2027, 1, 3).atTime(10, 0), biweekly)
+                .repeat(zone),
+        )
+        val yearly = "FREQ=YEARLY;BYMONTH=12"
+        assertEquals(
+            Repeat.Raw(yearly),
+            detailAt(LocalDate.of(2026, 1, 15).atTime(10, 0), LocalDate.of(2026, 12, 15).atTime(10, 0), yearly)
+                .repeat(zone),
+        )
+    }
+
+    @Test
+    fun fallBackCutoffUsesExactOccurrenceOffset() {
+        val local = LocalDateTime.of(2026, 11, 1, 1, 45)
+        val firstOneFortyFive = local.atZone(zone).withEarlierOffsetAtOverlap().toInstant().toEpochMilli()
+        val secondOneFortyFive = local.atZone(zone).withLaterOffsetAtOverlap().toInstant().toEpochMilli()
+        // 09:15 UTC is the second 01:15 PST: after the first 01:45 PDT (08:45Z), before the second 01:45 PST (09:45Z).
+        val rule = "FREQ=DAILY;UNTIL=20261101T091500Z"
+        fun storedAt(begin: Long) = EventDetail(
+            instance = EventInstance(
+                eventId = 1,
+                calendarId = 1,
+                title = "Nightly",
+                location = "",
+                begin = begin,
+                end = begin + 3_600_000L,
+                isAllDay = false,
+                rsvp = Rsvp.None,
+                isRecurring = true,
+                organizer = "",
+            ),
+            zone = zone.id,
+            rule = rule,
+            seriesStart = begin,
+        )
+        assertEquals(
+            Repeat.Rule(Recurrence(Frequency.Daily, end = RepeatEnd.Until(LocalDate.of(2026, 11, 1)))),
+            storedAt(firstOneFortyFive).repeat(zone),
+        )
+        assertEquals(
+            Repeat.Rule(Recurrence(Frequency.Daily, end = RepeatEnd.Until(LocalDate.of(2026, 10, 31)))),
+            storedAt(secondOneFortyFive).repeat(zone),
+        )
     }
 }

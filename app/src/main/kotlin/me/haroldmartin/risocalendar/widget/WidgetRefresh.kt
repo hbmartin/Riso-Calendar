@@ -76,7 +76,7 @@ private suspend fun draw(context: Context, clock: Clock) {
 // The one alarm is inexact and doesn't wake the device: a sleeping screen is redrawn when it next wakes.
 private fun Context.setRefreshAlarm(time: Long?) {
     val alarms = getSystemService(AlarmManager::class.java)
-    val intent = Intent(this, WidgetRefreshReceiver::class.java).setAction(ACTION_REFRESH)
+    val intent = Intent(this, WidgetAlarmReceiver::class.java).setAction(ACTION_REFRESH)
     val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     val alarm = PendingIntent.getBroadcast(this, 0, intent, flags)
     if (time == null) alarms?.cancel(alarm) else alarms?.set(AlarmManager.RTC, time, alarm)

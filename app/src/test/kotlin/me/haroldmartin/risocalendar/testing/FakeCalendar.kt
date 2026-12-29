@@ -11,6 +11,7 @@ import android.provider.CalendarContract
 import android.provider.CalendarContract.Attendees
 import android.provider.CalendarContract.CalendarAlerts
 import android.provider.CalendarContract.Calendars
+import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
 import me.haroldmartin.risocalendar.settings.Settings
 import me.haroldmartin.risocalendar.settings.SettingsStore
@@ -20,6 +21,7 @@ import org.robolectric.Shadows.shadowOf
 /** Calendar storage held in memory. It answers the reads and writes the widgets and reminders make. */
 class FakeCalendar : ContentProvider() {
     val calendars = mutableListOf<Map<String, Any?>>()
+    val events = mutableListOf<Map<String, Any?>>()
     val instances = mutableListOf<Map<String, Any?>>()
     val alerts = mutableListOf<MutableMap<String, Any?>>()
 
@@ -99,6 +101,10 @@ class FakeCalendar : ContentProvider() {
         val path = uri.pathSegments
         val rows = when (path.firstOrNull()) {
             "calendars" -> calendars
+            "events" -> {
+                val id = path.getOrNull(1)?.toLongOrNull()
+                if (id == null) events else events.filter { it[Events._ID] == id }
+            }
             "instances" -> {
                 // The storage returns every occurrence that touches the span in the address.
                 val from = path[2].toLong()

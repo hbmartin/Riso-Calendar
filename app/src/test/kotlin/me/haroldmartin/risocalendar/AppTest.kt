@@ -23,6 +23,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import me.haroldmartin.risocalendar.calendar.Access
+import me.haroldmartin.risocalendar.calendar.CalendarState
 import me.haroldmartin.risocalendar.settings.Settings
 import me.haroldmartin.risocalendar.settings.SettingsModel
 import me.haroldmartin.risocalendar.settings.SettingsStore
@@ -32,7 +34,21 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.IOException
+import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlinx.coroutines.CompletableDeferred
+
+internal object NoPlatform : Platform {
+    override fun requestCalendarAccess() = Unit
+
+    override fun requestNotifications() = Unit
+
+    override fun openNotificationSettings() = Unit
+
+    override fun openAppSettings() = Unit
+
+    override fun openAccounts() = Unit
+}
 
 @RunWith(AndroidJUnit4::class)
 class AppTest {
@@ -71,7 +87,9 @@ class AppTest {
             }
             val model = androidx.compose.runtime.remember { SettingsModel(store) }
             val state by model.state.collectAsState()
-            App(state, model::update, model::retry)
+            // Settings are reachable before calendar access is granted, so these tests need no calendar.
+            val calendar = CalendarState(today = LocalDate.EPOCH, zone = ZoneOffset.UTC, now = 0, access = Access.Denied)
+            App(state, calendar, AppHost(model::update, model::retry, onAction = {}, platform = NoPlatform))
         }
         ui.onNodeWithText("Settings").performClick()
     }

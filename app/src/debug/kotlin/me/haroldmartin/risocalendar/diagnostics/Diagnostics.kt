@@ -31,10 +31,12 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.haroldmartin.riso.RisoButton
 import me.haroldmartin.riso.RisoPaging
 import me.haroldmartin.riso.RisoRadioGroup
 import me.haroldmartin.riso.RisoScaffold
+import me.haroldmartin.riso.RisoSwitchRow
 import me.haroldmartin.riso.RisoTheme
 import me.haroldmartin.riso.risoVerticalScroll
 import me.haroldmartin.risocalendar.settings.SettingsScreen
@@ -72,6 +74,9 @@ private fun Inspector(dimensions: String, paging: RisoPaging, close: () -> Unit)
             fixture = Fixture.Empty
             reset++
         }) { Text("Reset") }
+        // Stands in for the device's calendars until the app stops. Nothing is written to the device.
+        val isSample by sampleMode.collectAsStateWithLifecycle()
+        RisoSwitchRow(checked = isSample, onCheckedChange = ::useSample) { Text("Sample calendar") }
         RisoRadioGroup(options = Fixture.entries, selected = fixture, onSelectionChange = { fixture = it }) { item ->
             val label = when (item) {
                 Fixture.Empty -> "Empty"

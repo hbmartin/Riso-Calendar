@@ -1,31 +1,134 @@
 package preview
 
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
-import me.haroldmartin.riso.RisoButton
+import me.haroldmartin.riso.RisoColors
+import me.haroldmartin.riso.RisoPaging
 import me.haroldmartin.riso.RisoScaffold
 import me.haroldmartin.riso.RisoTheme
 import me.haroldmartin.riso.RisoThemeDefaults
-import me.haroldmartin.risocalendar.Home
-import me.haroldmartin.risocalendar.R
+import me.haroldmartin.risocalendar.Platform
+import me.haroldmartin.risocalendar.calendar.Access
+import me.haroldmartin.risocalendar.calendar.CalendarScreen
+import me.haroldmartin.risocalendar.calendar.CalendarState
+import me.haroldmartin.risocalendar.calendar.Loaded
+import me.haroldmartin.risocalendar.calendar.Notice
+import me.haroldmartin.risocalendar.calendar.PaneTab
+import me.haroldmartin.risocalendar.calendar.ScreenLinks
+import me.haroldmartin.risocalendar.calendar.SearchState
+import me.haroldmartin.risocalendar.calendar.board
+import me.haroldmartin.risocalendar.calendar.opened
+import me.haroldmartin.risocalendar.calendar.with
+import me.haroldmartin.risocalendar.diagnostics.sampleData
+import me.haroldmartin.risocalendar.settings.Settings
 import me.haroldmartin.risocalendar.settings.SettingsScreen
 import me.haroldmartin.risocalendar.settings.SettingsState
 import me.haroldmartin.risocalendar.settings.Status
+import me.haroldmartin.risocalendar.settings.ViewMode
+import me.haroldmartin.risocalendar.settings.ViewOptions
+import me.haroldmartin.risocalendar.ui.formats
+import java.time.LocalDate
+import java.time.ZoneOffset
 
-// A constant title keeps reviewed references valid when the application is renamed.
-@PreviewTest
-@Preview(name = "Paper", widthDp = 400, heightDp = 700, locale = "en")
+// A fixed day keeps the reviewed references valid whenever they are regenerated.
+private val TODAY: LocalDate = LocalDate.of(2026, 12, 29)
+private const val HIDDEN_CALENDAR = 3L
+
+private object NoPlatform : Platform {
+    override fun requestCalendarAccess() = Unit
+    override fun requestNotifications() = Unit
+    override fun openNotificationSettings() = Unit
+    override fun openAppSettings() = Unit
+    override fun openAccounts() = Unit
+}
+
+private fun sample(mode: ViewMode, open: String? = null): CalendarState {
+    val data = sampleData(TODAY, ZoneOffset.UTC)
+    val now = TODAY.atTime(8, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+    val events = data.events.map { it.instance }
+    val start = CalendarState(today = TODAY, zone = ZoneOffset.UTC, now = now, access = Access.Granted, mode = mode)
+    val loaded = start.with(Loaded(data.calendars, events, events, events, now))
+    val detail = data.events.find { it.instance.title == open && it.instance.begin >= now } ?: return loaded
+    return loaded.opened(detail.instance, mode, isRevealed = true).copy(detail = detail)
+}
+
 @Composable
-private fun Welcome() {
-    RisoTheme {
-        RisoScaffold(primaryPane = {
-            Home("Field Notes")
-            RisoButton(onClick = {}) { Text(stringResource(R.string.settings)) }
-        })
+private fun Calendar(
+    state: CalendarState,
+    settings: Settings = Settings(),
+    colors: RisoColors = RisoThemeDefaults.colors,
+) {
+    val locale = LocalConfiguration.current.locales[0]
+    RisoTheme(colors = colors) {
+        val links = ScreenLinks(RisoPaging(), onAction = {}, onUpdate = {}, onSettings = {}, platform = NoPlatform)
+        CalendarScreen(board(state, settings, formats(locale, is24Hour = false)), links)
     }
+}
+
+@PreviewTest
+@Preview(name = "Landscape", widthDp = 1280, heightDp = 900, locale = "en")
+@Preview(name = "Portrait", widthDp = 900, heightDp = 1280, locale = "en")
+@Preview(name = "SmallPortrait", widthDp = 540, heightDp = 720, locale = "en")
+@Composable
+private fun Month() {
+    Calendar(sample(ViewMode.Month), Settings(view = ViewOptions(isWeekNumberShown = true)))
+}
+
+@PreviewTest
+@Preview(name = "Landscape", widthDp = 1280, heightDp = 900, locale = "en")
+@Preview(name = "Portrait", widthDp = 900, heightDp = 1280, locale = "en")
+@Preview(name = "SmallLandscape", widthDp = 720, heightDp = 540, locale = "en")
+@Composable
+private fun Week() {
+    Calendar(sample(ViewMode.Week, open = "Design review"))
+}
+
+@PreviewTest
+@Preview(name = "Landscape", widthDp = 1280, heightDp = 900, locale = "en")
+@Preview(name = "Portrait", widthDp = 900, heightDp = 1280, locale = "en")
+@Composable
+private fun Year() {
+    Calendar(sample(ViewMode.Year), colors = RisoThemeDefaults.darkColors)
+}
+
+@PreviewTest
+@Preview(name = "Invite", widthDp = 900, heightDp = 1280, locale = "en")
+@Preview(name = "LargeRtl", widthDp = 800, heightDp = 1100, locale = "ar", fontScale = 2f)
+@Composable
+private fun Detail() {
+    Calendar(sample(ViewMode.Month, open = "Quarterly planning"))
+}
+
+@PreviewTest
+@Preview(name = "Calendars", widthDp = 1024, heightDp = 768, locale = "en")
+@Composable
+private fun Side() {
+    Calendar(sample(ViewMode.Month).copy(tab = PaneTab.Calendars), Settings(hidden = setOf(HIDDEN_CALENDAR)))
+}
+
+@PreviewTest
+@Preview(name = "Results", widthDp = 1024, heightDp = 768, locale = "en")
+@Composable
+private fun Search() {
+    val state = sample(ViewMode.Week)
+    val found = state.events.filter { it.title.startsWith("B") }
+    Calendar(state.copy(search = SearchState(query = "b", results = found), notice = Notice.SaveFailed))
+}
+
+@PreviewTest
+@Preview(name = "Access", widthDp = 540, heightDp = 720, locale = "en")
+@Composable
+private fun FirstRun() {
+    Calendar(sample(ViewMode.Month).copy(access = Access.Denied))
+}
+
+@PreviewTest
+@Preview(name = "Empty", widthDp = 900, heightDp = 600, locale = "en")
+@Composable
+private fun NoAccounts() {
+    Calendar(sample(ViewMode.Month).copy(calendars = emptyList()))
 }
 
 @PreviewTest

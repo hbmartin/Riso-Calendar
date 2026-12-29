@@ -29,7 +29,7 @@ class RestartTest {
     private fun openSettings() {
         check(InstrumentationRegistry.getInstrumentation().targetContext.packageName.endsWith(".sandbox"))
         ui.waitUntil(10_000) { ui.onAllNodes(hasText("Settings")).fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithText("Settings").performScrollTo().performClick()
+        ui.onNodeWithText("Settings").performClick()
     }
 
     @Test

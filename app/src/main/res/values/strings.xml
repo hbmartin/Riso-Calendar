@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name" translatable="false" formatted="false">"Riso Calendar"</string>
-    <string name="welcome">Your app is ready.</string>
     <string name="settings">Settings</string>
     <string name="theme">Theme</string>
     <string name="system">System</string>
@@ -54,4 +53,91 @@
     <string name="reminder_hint">Shows a notification from this app when an event reminder is due. Turn off notifications in other calendar apps to avoid seeing each reminder twice.</string>
     <string name="notification_settings">Notification settings</string>
     <string name="calendars_and_colors">Calendars and colors</string>
+    <string name="previous_page">Previous page</string>
+    <string name="next_page">Next page</string>
+    <string name="previous">Previous</string>
+    <string name="next">Next</string>
+    <string name="today">Today</string>
+    <string name="no_title">(No title)</string>
+    <string name="more">+%1$d</string>
+    <string name="unanswered">\? %1$s</string>
+    <plurals name="busy_days">
+        <item quantity="one">%1$s, %2$d day with events</item>
+        <item quantity="other">%1$s, %2$d days with events</item>
+    </plurals>
+    <string name="all_day">All day</string>
+    <string name="today_date">Today · %1$s</string>
+    <string name="tomorrow_date">Tomorrow · %1$s</string>
+    <string name="no_events">No upcoming events</string>
+    <string name="invites">Invites</string>
+    <string name="counted">%1$s (%2$d)</string>
+    <string name="no_invites">No invitations waiting</string>
+    <string name="search">Search</string>
+    <string name="no_results">Nothing found</string>
+    <string name="on_device">On this device</string>
+    <string name="sync_now">Sync now</string>
+    <string name="color_of">Color of %1$s</string>
+    <string name="close">Close</string>
+    <string name="every_weekday">Every weekday</string>
+    <plurals name="every_days">
+        <item quantity="one">Every day</item>
+        <item quantity="other">Every %d days</item>
+    </plurals>
+    <plurals name="every_weeks">
+        <item quantity="one">Every week</item>
+        <item quantity="other">Every %d weeks</item>
+    </plurals>
+    <plurals name="every_months">
+        <item quantity="one">Every month</item>
+        <item quantity="other">Every %d months</item>
+    </plurals>
+    <plurals name="every_years">
+        <item quantity="one">Every year</item>
+        <item quantity="other">Every %d years</item>
+    </plurals>
+    <string name="on_days">%1$s on %2$s</string>
+    <string name="no_repeat">Does not repeat</string>
+    <string name="custom_repeat">Repeats on a custom schedule</string>
+    <string name="repeat_until">%1$s until %2$s</string>
+    <plurals name="repeat_times">
+        <item quantity="one">%1$s, %2$d time</item>
+        <item quantity="other">%1$s, %2$d times</item>
+    </plurals>
+    <string name="going">Going?</string>
+    <string name="yes">Yes</string>
+    <string name="maybe">Maybe</string>
+    <string name="no">No</string>
+    <string name="no_answer">No answer</string>
+    <string name="reminder_line">Reminder: %1$s</string>
+    <string name="guests">Guests</string>
+    <string name="organizer">%1$s (organizer)</string>
+    <string name="guest_line">%1$s · %2$s</string>
+    <string name="edit">Edit</string>
+    <string name="delete">Delete</string>
+    <string name="agenda">Agenda</string>
+    <string name="calendars">Calendars</string>
+    <string name="notice_no_calendar">Connect a calendar you can edit before adding events.</string>
+    <string name="notice_save_failed">Could not save the event. Your changes are still in the editor.</string>
+    <string name="notice_delete_failed">Could not delete the event.</string>
+    <string name="notice_answer_failed">Could not save your answer.</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="access_title">See your calendars here</string>
+    <string name="access_body">Riso Calendar shows the calendars already on this device, including the Google calendars your account syncs. It needs calendar access to show events, add and change them, and answer invitations. Nothing leaves the device except through that sync.</string>
+    <string name="allow_access">Allow calendar access</string>
+    <string name="access_hint">If nothing happens, allow Calendar under Permissions in the app\'s settings.</string>
+    <string name="app_settings">Open app settings</string>
+    <string name="empty_title">No calendars yet</string>
+    <string name="empty_body">Add your Google account in the device\'s settings and turn on calendar sync. The Google Calendar app must be installed for the account to sync. Your calendars appear here once the first sync finishes.</string>
+    <string name="open_accounts">Open account settings</string>
+    <string name="ask_edit_scope">Change which events?</string>
+    <string name="ask_delete_scope">Delete which events?</string>
+    <string name="ask_delete">Delete this event?</string>
+    <string name="ask_discard">Discard your changes?</string>
+    <string name="discard">Discard</string>
+    <string name="this_event">This event</string>
+    <string name="all_events">All events</string>
+    <string name="cancel">Cancel</string>
+    <string name="new_event">New event</string>
+    <string name="edit_event">Edit event</string>
+    <string name="save">Save</string>
 </resources>

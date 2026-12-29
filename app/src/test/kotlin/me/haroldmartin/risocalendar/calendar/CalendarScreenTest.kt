@@ -250,6 +250,16 @@ class CalendarScreenTest {
 
     @Test
     @Config(qualifiers = LANDSCAPE)
+    fun aMonthInTheYearViewCanBeOpenedByAScreenReader() {
+        show()
+        inPane(TAG_CALENDAR, "Year").performClick()
+        val march = ui.onNode(hasContentDescription("March", substring = true) and hasAnyAncestor(hasTestTag(TAG_CALENDAR)))
+        march.assertHasClickAction().tap()
+        inPane(TAG_CALENDAR, "March 2026").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = LANDSCAPE)
     fun todayBringsTheCalendarBackFromAnyView() {
         show()
         ui.onNodeWithContentDescription("Previous").performClick().performClick()

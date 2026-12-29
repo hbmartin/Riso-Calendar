@@ -99,7 +99,10 @@ internal fun ContentResolver.queryInstances(range: TimeRange, search: String): L
     val span = base.buildUpon().appendPath(range.begin.toString()).appendPath(range.end.toString())
     val uri = if (search.isBlank()) span.build() else span.appendPath(search.trim()).build()
     val order = "${Instances.BEGIN}, ${Instances.TITLE}"
-    return rows(Query(uri = uri, columns = INSTANCE_COLUMNS, order = order)) { row -> row.toInstance() }
+    // The storage also returns what merely borders the span: an event that ends as it begins, or begins as it ends.
+    return rows(Query(uri = uri, columns = INSTANCE_COLUMNS, order = order)) { row ->
+        row.toInstance()?.takeIf { it.begin < range.end && (it.end > range.begin || it.begin == range.begin) }
+    }
 }
 
 private fun Cursor.toInstance(): EventInstance? = EventInstance(

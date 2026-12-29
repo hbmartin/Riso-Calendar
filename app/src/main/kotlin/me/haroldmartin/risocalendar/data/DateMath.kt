@@ -1,16 +1,17 @@
 package me.haroldmartin.risocalendar.data
 
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.temporal.ChronoField
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
 
 internal const val DAYS_IN_WEEK = 7
 internal const val MINUTES_IN_DAY = 1440
-private const val MILLIS_IN_MINUTE = 60_000L
 
 // Short events still need room for a line of text and a touch.
 private const val SHORTEST_SLOT_MINUTES = 30
@@ -45,22 +46,26 @@ private data class Seat<T>(val item: T, val slot: TimeSlot, val column: Int)
 
 private data class Cluster<T>(val seats: List<Seat<T>>, val columnEnds: List<Int>)
 
-/** The part of a timed event that falls on [day], or `null` when it doesn't touch that day. */
+/**
+ * The part of a timed event that falls on [day], or `null` when it doesn't touch that day. Minutes are read off the
+ * clock in [zone], the way the timeline is drawn, so an event at 10:00 sits at 10:00 on a day the clocks change too.
+ */
 internal fun EventInstance.slotOn(day: LocalDate, zone: ZoneId): TimeSlot? {
     val dayBegin = day.atStartOfDay(zone).toInstant().toEpochMilli()
     val dayEnd = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-    val from = maxOf(begin, dayBegin)
-    val until = minOf(end, dayEnd)
-    val start = ((from - dayBegin) / MILLIS_IN_MINUTE).toInt()
-    val finish = ((until - dayBegin) / MILLIS_IN_MINUTE).toInt()
     val isTouching = begin < dayEnd && (end > dayBegin || begin == dayBegin)
     return if (isTouching && !isAllDay) {
+        val start = if (begin <= dayBegin) 0 else minuteOfDay(begin, zone)
+        val finish = if (end >= dayEnd) MINUTES_IN_DAY else minuteOfDay(end, zone)
         val clampedStart = start.coerceIn(0, MINUTES_IN_DAY - SHORTEST_SLOT_MINUTES)
         TimeSlot(start = clampedStart, end = maxOf(finish, clampedStart + SHORTEST_SLOT_MINUTES))
     } else {
         null
     }
 }
+
+private fun minuteOfDay(millis: Long, zone: ZoneId): Int =
+    Instant.ofEpochMilli(millis).atZone(zone).get(ChronoField.MINUTE_OF_DAY)
 
 /** Assigns overlapping items to side-by-side columns, the way a day timeline draws them. */
 internal fun <T> placeInColumns(items: List<Pair<T, TimeSlot>>): List<Placed<T>> = items

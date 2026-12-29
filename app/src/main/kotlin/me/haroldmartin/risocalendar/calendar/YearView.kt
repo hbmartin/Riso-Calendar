@@ -57,7 +57,7 @@ internal data class YearPaint(
 @Composable
 internal fun YearView(board: Board, onAction: (CalendarAction) -> Unit, modifier: Modifier = Modifier) {
     val year = board.state.anchor.year
-    val busy = remember(board.events, year) {
+    val busy = remember(board.events, year, board.state.zone) {
         val first = LocalDate.of(year, Month.JANUARY, 1)
         board.eventsByDay(first, first.withDayOfYear(first.lengthOfYear())).keys
     }
@@ -104,8 +104,9 @@ private fun SmallMonth(
     val isCurrent = YearMonth.from(paint.today) == month
     Column(
         modifier = modifier
-            .clearAndSetSemantics { contentDescription = summary }
-            .tappable { onAction(Nav.Month(month)) },
+            // The tap comes first: what follows replaces the content's descriptions and would take the tap with them.
+            .tappable { onAction(Nav.Month(month)) }
+            .clearAndSetSemantics { contentDescription = summary },
     ) {
         Text(
             text = name,

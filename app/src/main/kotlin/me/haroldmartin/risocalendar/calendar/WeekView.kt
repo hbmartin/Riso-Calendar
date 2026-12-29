@@ -66,7 +66,7 @@ internal fun WeekView(
     val days = remember(board.state.anchor, board.weekStart) { weekOf(board.state.anchor, board.weekStart) }
     val first = days.firstOrNull() ?: board.state.anchor
     val last = days.lastOrNull() ?: board.state.anchor
-    val byDay = remember(board.events, first, last) { board.eventsByDay(first, last) }
+    val byDay = remember(board.events, first, last, board.state.zone) { board.eventsByDay(first, last) }
     val startHour = board.settings.view.dayStartHour
     val scroll = rememberScrollState(initial = with(LocalDensity.current) { (HOUR_HEIGHT * startHour).roundToPx() })
     RevealOpenEvent(board, days, scroll)

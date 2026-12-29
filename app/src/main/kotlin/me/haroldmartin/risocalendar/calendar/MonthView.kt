@@ -45,7 +45,7 @@ internal fun MonthView(board: Board, onAction: (CalendarAction) -> Unit, modifie
     val weeks = remember(month, board.weekStart) { monthGrid(month, board.weekStart) }
     val first = weeks.firstOrNull()?.firstOrNull() ?: anchor
     val last = weeks.lastOrNull()?.lastOrNull() ?: anchor
-    val byDay = remember(board.events, first, last) { board.eventsByDay(first, last) }
+    val byDay = remember(board.events, first, last, board.state.zone) { board.eventsByDay(first, last) }
     val hasWeekNumbers = board.settings.view.isWeekNumberShown
     Column(modifier) {
         WeekdayNames(weeks.firstOrNull().orEmpty(), board, if (hasWeekNumbers) WEEK_NUMBER_WIDTH else 0.dp)

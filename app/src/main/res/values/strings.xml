@@ -35,6 +35,7 @@
     <string name="default_reminder">Reminder</string>
     <string name="none">None</string>
     <string name="at_start">At start</string>
+    <string name="reminder_calendar_default">Calendar\'s default</string>
     <string name="before">%1$s before</string>
     <plurals name="minutes">
         <item quantity="one">%d minute</item>

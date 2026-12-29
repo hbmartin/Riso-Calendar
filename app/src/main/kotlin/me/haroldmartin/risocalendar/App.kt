@@ -46,7 +46,12 @@ internal fun App(state: SettingsState, onUpdate: (SettingsEdit) -> Unit, onRetry
                 RisoScaffold(
                     paging = paging,
                     primaryPane = {
-                        SettingsScreen(state, onUpdate, onRetry) { isSettingsOpen = false }
+                        SettingsScreen(
+                            state = state,
+                            onUpdate = onUpdate,
+                            onRetry = onRetry,
+                            onBack = { isSettingsOpen = false },
+                        )
                         tools()
                     },
                 )

@@ -1,17 +1,44 @@
 package me.haroldmartin.risocalendar.settings
 
-import android.content.Context
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
-import kotlinx.coroutines.flow.first
+import me.haroldmartin.riso.RisoPaletteColor
+import java.time.DayOfWeek
+import java.time.temporal.WeekFields
+import java.util.Locale
 
 internal enum class ThemeChoice { System, Paper, Ink }
 
+internal enum class WeekStart { Locale, Saturday, Sunday, Monday }
+
+internal enum class ViewMode { Week, Month, Year }
+
+internal enum class TimeFormat { Device, Twelve, TwentyFour }
+
+/** How the calendar view is drawn. */
+internal data class ViewOptions(
+    val weekStart: WeekStart = WeekStart.Locale,
+    val defaultView: ViewMode = ViewMode.Month,
+    val timeFormat: TimeFormat = TimeFormat.Device,
+    val isWeekNumberShown: Boolean = false,
+    val dayStartHour: Int = 7,
+    val isDeclinedShown: Boolean = true,
+)
+
+/** What a new event starts with. A null calendar means the first writable one; a null reminder means none. */
+internal data class EventDefaults(
+    val calendarId: Long? = null,
+    val durationMinutes: Int = 60,
+    val reminderMinutes: Int? = 10,
+    val isNotifying: Boolean = false,
+)
+
+/** Everything the app remembers. Calendar colors and hidden calendars are keyed by the device's calendar id. */
 internal data class Settings(
     val theme: ThemeChoice = ThemeChoice.System,
     val isHardwarePagingEnabled: Boolean = true,
+    val view: ViewOptions = ViewOptions(),
+    val events: EventDefaults = EventDefaults(),
+    val colors: Map<Long, RisoPaletteColor> = emptyMap(),
+    val hidden: Set<Long> = emptySet(),
 )
 
 internal interface SettingsStore {
@@ -19,23 +46,10 @@ internal interface SettingsStore {
     suspend fun save(settings: Settings)
 }
 
-private val Context.preferences by preferencesDataStore("settings")
-private val themeKey = stringPreferencesKey("theme")
-private val pagingKey = booleanPreferencesKey("hardware_paging")
-
-internal class DeviceSettings(private val context: Context) : SettingsStore {
-    override suspend fun read(): Settings {
-        val values = context.preferences.data.first()
-        return Settings(
-            theme = ThemeChoice.entries.find { it.name == values[themeKey] } ?: ThemeChoice.System,
-            isHardwarePagingEnabled = values[pagingKey] ?: true,
-        )
-    }
-
-    override suspend fun save(settings: Settings) {
-        context.preferences.edit { values ->
-            values[themeKey] = settings.theme.name
-            values[pagingKey] = settings.isHardwarePagingEnabled
-        }
-    }
+/** The first column of a week. */
+internal fun WeekStart.toDay(locale: Locale = Locale.getDefault()): DayOfWeek = when (this) {
+    WeekStart.Locale -> WeekFields.of(locale).firstDayOfWeek
+    WeekStart.Saturday -> DayOfWeek.SATURDAY
+    WeekStart.Sunday -> DayOfWeek.SUNDAY
+    WeekStart.Monday -> DayOfWeek.MONDAY
 }

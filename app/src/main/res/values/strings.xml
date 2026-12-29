@@ -12,4 +12,46 @@
     <string name="read_error">Could not load settings. Using defaults.</string>
     <string name="write_error">Could not save settings. Retry or edit a setting to save all pending changes.</string>
     <string name="retry">Retry</string>
+    <string name="view_section">Calendar view</string>
+    <string name="week_start">Week starts on</string>
+    <string name="locale_default">Locale default</string>
+    <string name="saturday">Saturday</string>
+    <string name="sunday">Sunday</string>
+    <string name="monday">Monday</string>
+    <string name="default_view">Opens in</string>
+    <string name="week">Week</string>
+    <string name="month">Month</string>
+    <string name="year">Year</string>
+    <string name="time_format">Time format</string>
+    <string name="device_setting">Device setting</string>
+    <string name="twelve_hour">12-hour</string>
+    <string name="twenty_four_hour">24-hour</string>
+    <string name="day_start">Day starts at</string>
+    <string name="week_numbers">Week numbers</string>
+    <string name="declined_events">Declined events</string>
+    <string name="events_section">New events</string>
+    <string name="default_calendar">Calendar</string>
+    <string name="automatic">Automatic</string>
+    <string name="default_length">Length</string>
+    <string name="default_reminder">Reminder</string>
+    <string name="none">None</string>
+    <string name="at_start">At start</string>
+    <string name="before">%1$s before</string>
+    <plurals name="minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <plurals name="hours">
+        <item quantity="one">%d hour</item>
+        <item quantity="other">%d hours</item>
+    </plurals>
+    <plurals name="days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <string name="reminders_section">Reminders</string>
+    <string name="reminder_popups">Reminder pop-ups</string>
+    <string name="reminder_hint">Shows a notification from this app when an event reminder is due. Turn off notifications in other calendar apps to avoid seeing each reminder twice.</string>
+    <string name="notification_settings">Notification settings</string>
+    <string name="calendars_and_colors">Calendars and colors</string>
 </resources>

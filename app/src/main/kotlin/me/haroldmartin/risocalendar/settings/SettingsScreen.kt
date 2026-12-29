@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
+import me.haroldmartin.riso.RisoActionRow
 import me.haroldmartin.riso.RisoButton
 import me.haroldmartin.riso.RisoRadioGroup
 import me.haroldmartin.riso.RisoSwitchRow
@@ -17,6 +18,7 @@ internal fun SettingsScreen(
     onUpdate: (SettingsEdit) -> Unit,
     onRetry: () -> Unit,
     onBack: () -> Unit,
+    extras: SettingsExtras = SettingsExtras(),
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(RisoTheme.spacing.medium)) {
         // The model serializes writes. Disabling a focused row even briefly drops keyboard focus.
@@ -51,5 +53,12 @@ internal fun SettingsScreen(
             enabled = isEnabled,
         ) { Text(stringResource(R.string.hardware_paging)) }
         Text(stringResource(R.string.paging_hint), style = RisoTheme.typography.supporting)
+        ViewSettings(options = settings.view, isEnabled = isEnabled) { edit ->
+            onUpdate { it.copy(view = edit(it.view)) }
+        }
+        EventSettings(defaults = settings.events, extras = extras, isEnabled = isEnabled) { edit ->
+            onUpdate { it.copy(events = edit(it.events)) }
+        }
+        RisoActionRow(onClick = extras.onCalendars) { Text(stringResource(R.string.calendars_and_colors)) }
     }
 }

@@ -136,6 +136,17 @@ class DateMathTest {
     }
 
     @Test
+    fun midnightSpringForwardStartsAtTheFirstLocalHour() {
+        val havana = ZoneId.of("America/Havana")
+        val day = LocalDate.of(2026, 3, 8)
+        // Midnight springs forward to 01:00 in Havana, so an event at 01:00 starts at minute 60, not 0.
+        val firstHour = event(day.atTime(1, 0), day.atTime(2, 0), at = havana)
+        assertEquals(TimeSlot(start = 60, end = 120), firstHour.slotOn(day, havana))
+        val overnight = event(day.minusDays(1).atTime(23, 0), day.atTime(2, 0), at = havana)
+        assertEquals(TimeSlot(start = 0, end = 120), overnight.slotOn(day, havana))
+    }
+
+    @Test
     fun overlappingEventsShareTheWidth() {
         val placed = placeInColumns(
             listOf(

@@ -71,6 +71,9 @@
                 <action android:name="android.intent.action.DATE_CHANGED" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name=".widget.WidgetAlarmReceiver"
+            android:exported="false" />
         <!-- The calendar storage sends this when an event reminder is due. -->
         <receiver
             android:name=".reminders.ReminderReceiver"

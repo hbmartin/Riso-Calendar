@@ -2,6 +2,7 @@ package me.haroldmartin.risocalendar
 
 import android.content.Context
 import android.content.Intent
+import android.os.BadParcelableException
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.Year
@@ -27,7 +28,7 @@ private const val EXTRA_END = "end"
 private const val KIND_DAY = "day"
 private const val KIND_EVENT = "event"
 private const val KIND_NEW = "new"
-private const val MISSING = -1L
+private const val MISSING = Long.MIN_VALUE
 private const val FIRST_YEAR = 1900
 private const val LAST_YEAR = 2200
 
@@ -67,7 +68,8 @@ private val AFTER_LAST_MOMENT = Year.of(LAST_YEAR + 1).atDay(1).utcMillis()
 private fun LocalDate.utcMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
 private fun Intent.day(): LaunchRequest? = try {
-    val date = if (hasExtra(EXTRA_DAY)) LocalDate.ofEpochDay(getLongExtra(EXTRA_DAY, 0)) else null
+    val epochDay = getLongExtra(EXTRA_DAY, MISSING)
+    val date = if (epochDay != MISSING) LocalDate.ofEpochDay(epochDay) else null
     date?.takeIf { it.year in YEARS }?.let(LaunchRequest::Day)
 } catch (_: DateTimeException) {
     null
@@ -75,18 +77,22 @@ private fun Intent.day(): LaunchRequest? = try {
 
 private fun Intent.event(): LaunchRequest? {
     val eventId = getLongExtra(EXTRA_EVENT, MISSING)
-    val begin = getLongExtra(EXTRA_BEGIN, 0)
-    val end = getLongExtra(EXTRA_END, 0)
-    val isComplete = hasExtra(EXTRA_BEGIN) && hasExtra(EXTRA_END) && eventId >= 0
+    val begin = getLongExtra(EXTRA_BEGIN, MISSING)
+    val end = getLongExtra(EXTRA_END, MISSING)
+    val isComplete = eventId >= 0 && begin != MISSING && end != MISSING
     // An event begins inside the years. It may end at the first moment after them, because an end is exclusive.
     val isShowable = begin in FIRST_MOMENT until AFTER_LAST_MOMENT && end in begin..AFTER_LAST_MOMENT
     return if (isComplete && isShowable) LaunchRequest.Event(eventId, begin, end) else null
 }
 
 /** Reads a request back from an intent. Anything missing or out of range is ignored, whoever sent it. */
-internal fun Intent.toLaunchRequest(): LaunchRequest? = when (getStringExtra(EXTRA_KIND)) {
-    KIND_DAY -> day()
-    KIND_EVENT -> event()
-    KIND_NEW -> LaunchRequest.NewEvent
-    else -> null
+internal fun Intent.toLaunchRequest(): LaunchRequest? = try {
+    when (getStringExtra(EXTRA_KIND)) {
+        KIND_DAY -> day()
+        KIND_EVENT -> event()
+        KIND_NEW -> LaunchRequest.NewEvent
+        else -> null
+    }
+} catch (_: BadParcelableException) {
+    null
 }

@@ -228,7 +228,7 @@ class EventWritesTest {
         // The seventh in Tokyo is still the sixth here, where the rule would seem to name another day.
         val tokyo = ZoneId.of("Asia/Tokyo")
         val begin = LocalDateTime.of(2026, 12, 7, 9, 0).atZone(tokyo).toInstant().toEpochMilli()
-        val stored = detail(begin = begin, rule = "FREQ=MONTHLY;BYMONTHDAY=7").copy(zone = tokyo.id)
+        val stored = detail(begin = begin, rule = "FREQ=MONTHLY;BYMONTHDAY=7").copy(zone = tokyo.id, seriesStart = begin)
         assertEquals(Repeat.Rule(Recurrence(Frequency.Monthly)), stored.repeat(zone))
     }
 
@@ -343,9 +343,24 @@ class EventWritesTest {
         assertEquals(setOf(Problem.EndsBeforeStart), mistake.problems())
     }
 
+    @Test
+    fun editingStartInTheRepeatedHourPreservesItsOffset() {
+        // The event runs from the second 01:30 to the second 01:55. Moving only the start to 01:40 stays in PST.
+        val base = detail()
+        val stored = base.copy(instance = base.instance.copy(end = secondHalfPastOne + 25 * MINUTE))
+        val (draft, target) = stored.opened(EditScope.AllEvents)
+        val moved = draft.copy(start = LocalDateTime.of(2026, 11, 1, 1, 40))
+        assertTrue(moved.problems(target).isEmpty())
+        assertTrue(resolver.updateEvent(moved, target))
+        val values = requireNotNull(calendar.writes.single().values)
+        assertEquals(secondHalfPastOne + 10 * MINUTE, values.getAsLong(Events.DTSTART))
+        assertEquals(secondHalfPastOne + 25 * MINUTE, values.getAsLong(Events.DTEND))
+    }
+
     private companion object {
         const val EVENT = 7L
         const val DATES = "20261101T093000Z,20261108T093000Z"
+        const val MINUTE = 60_000L
         const val QUARTER = HOUR / 4
     }
 }

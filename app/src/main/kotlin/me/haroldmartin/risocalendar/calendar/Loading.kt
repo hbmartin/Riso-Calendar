@@ -46,10 +46,10 @@ internal fun CalendarState.with(loaded: Loaded, settings: Settings): CalendarSta
         invites = loaded.invites
             .asSequence()
             .filter { it.rsvp == Rsvp.Invited && it.calendarId !in settings.hidden }
+            .sortedWith(eventOrder(zone))
             .distinctBy { it.eventId }
             .take(LIST_LIMIT)
-            .toList()
-            .inOrder(zone),
+            .toList(),
         isLoaded = true,
     )
     return next.copy(selected = selected?.let(next::refreshed))

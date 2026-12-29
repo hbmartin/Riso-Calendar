@@ -58,7 +58,7 @@ internal fun EventInstance.slotOn(day: LocalDate, zone: ZoneId): TimeSlot? {
     val isTouching = begin < dayEnd && (end > dayBegin || begin == dayBegin)
     return if (isTouching && !isAllDay) {
         val shown = maxOf(begin, dayBegin)
-        val start = if (begin <= dayBegin) 0 else minuteOfDay(begin, zone)
+        val start = if (begin < dayBegin) 0 else minuteOfDay(begin, zone)
         val clockEnd = if (end >= dayEnd) MINUTES_IN_DAY else minuteOfDay(end, zone)
         // Through the hour a clock change repeats, an event can end no later on the clock than it starts. Its
         // length then says how far down it reaches.

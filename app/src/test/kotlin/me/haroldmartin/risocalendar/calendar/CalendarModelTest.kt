@@ -20,6 +20,7 @@ import me.haroldmartin.risocalendar.editor.Problem
 import me.haroldmartin.risocalendar.editor.problems
 import me.haroldmartin.risocalendar.settings.EventDefaults
 import me.haroldmartin.risocalendar.settings.Settings
+import me.haroldmartin.risocalendar.settings.TimeFormat
 import me.haroldmartin.risocalendar.settings.ViewMode
 import me.haroldmartin.risocalendar.settings.ViewOptions
 import org.junit.Assert.assertEquals
@@ -673,5 +674,50 @@ class CalendarModelTest {
         assertEquals(2, writes)
         model.act(Pick.Open(model.state.value.event("Book club")), Pick.Answer(Rsvp.Accepted))
         assertEquals(3, writes)
+    }
+
+    @Test
+    fun displayOnlySettingsAndTabsDoNotReloadCalendars() {
+        val watched = Watched()
+        val model = granted(watched)
+        val before = watched.reads.get()
+        model.onSettingsChanged()
+        shadowOf(Looper.getMainLooper()).idle()
+        settings = Settings(view = ViewOptions(timeFormat = TimeFormat.TwentyFour))
+        model.onSettingsChanged()
+        shadowOf(Looper.getMainLooper()).idle()
+        val dentist = model.state.value.event("Dentist")
+        model.act(Nav.Tab(PaneTab.Calendars), Nav.Tab(PaneTab.Agenda), Pick.Open(dentist, isRevealed = false))
+        assertEquals(before, watched.reads.get())
+        // Changing hidden calendars still reloads.
+        settings = settings.copy(hidden = setOf(2L))
+        model.onSettingsChanged()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(before + 1, watched.reads.get())
+    }
+
+    @Test
+    fun invitationsAreOrderedBeforeTheLimitCutsThem() {
+        val begin = clock.millis() + 3_600_000L
+        val ordered = (1L..LIST_LIMIT + 5L).map { id ->
+            EventInstance(
+                eventId = id,
+                calendarId = 1,
+                title = "Invite $id",
+                location = "",
+                begin = begin + id * 60_000L,
+                end = begin + (id + 1) * 60_000L,
+                isAllDay = false,
+                rsvp = Rsvp.Invited,
+                isRecurring = false,
+                organizer = "",
+            )
+        }
+        val reversed = object : CalendarRepository by calendar {
+            override suspend fun instances(range: TimeRange, query: String) = ordered.reversed()
+        }
+        val invites = granted(reversed).state.value.invites
+        assertEquals(LIST_LIMIT, invites.size)
+        assertEquals(ordered.take(LIST_LIMIT).map { it.eventId }, invites.map { it.eventId })
     }
 }

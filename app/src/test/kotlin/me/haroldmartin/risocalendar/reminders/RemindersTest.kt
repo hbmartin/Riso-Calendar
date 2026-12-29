@@ -258,4 +258,20 @@ class RemindersTest {
         assertEquals(listOf("Standup"), posted().map { it.title() })
         DeviceSettings(app).save(Settings())
     }
+
+    @Test
+    fun aBroadcastWhoseExtrasCannotBeUnpackedIsOneWithoutATime() = runTest {
+        val due = System.currentTimeMillis() - MINUTE
+        calendar.alert(id = 1, title = "Standup", alarmTime = due, begin = due + 10 * MINUTE, end = due + HOUR)
+        // Android 10 to 12 report an unknown serializable class this way.
+        val unreadable = object : Intent(CalendarContract.ACTION_EVENT_REMINDER) {
+            override fun getLongExtra(name: String?, defaultValue: Long): Long =
+                throw RuntimeException("ClassNotFoundException")
+        }
+        DeviceSettings(app).save(on)
+        ReminderReceiver().onReceive(app, unreadable)
+        awaitUntil { posted().isNotEmpty() }
+        assertEquals(listOf("Standup"), posted().map { it.title() })
+        DeviceSettings(app).save(Settings())
+    }
 }

@@ -3,7 +3,6 @@ package me.haroldmartin.risocalendar.reminders
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.BadParcelableException
 import android.provider.CalendarContract
 import me.haroldmartin.risocalendar.widget.finishAfter
 
@@ -21,9 +20,10 @@ internal class ReminderReceiver : BroadcastReceiver() {
     }
 }
 
-// Extras another app packed can fail to unpack. Such a broadcast is treated as one without a time.
+// Extras another app packed can fail to unpack, and before Android 13 not every such failure has a type of its own.
+// Such a broadcast is treated as one without a time.
 private fun Intent.alarmTime(): Long? = try {
     getLongExtra(CalendarContract.CalendarAlerts.ALARM_TIME, MISSING).takeIf { it != MISSING }
-} catch (_: BadParcelableException) {
+} catch (_: RuntimeException) {
     null
 }

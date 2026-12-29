@@ -27,6 +27,8 @@ private const val KEY_MODE = "mode"
 private const val KEY_ANCHOR = "anchor"
 private const val KEY_TAB = "tab"
 
+private data class LoadSettings(val defaultView: ViewMode, val isDeclinedShown: Boolean, val hidden: Set<Long>)
+
 private fun SavedStateHandle.restore(clock: Clock): CalendarState {
     val today = LocalDate.now(clock)
     return CalendarState(
@@ -39,10 +41,17 @@ private fun SavedStateHandle.restore(clock: Clock): CalendarState {
     )
 }
 
+private fun CalendarAction.needsReload(): Boolean = when (this) {
+    is Nav -> this !is Nav.Tab
+    is Pick -> this is Pick.Open && isRevealed
+    is Device -> this == Device.Resume || this == Device.Sync
+    is Find, is Write -> false
+}
+
 /**
- * Owns the calendar screen's state. It reloads when the view moves, when the settings change and when the device
- * reports a change to its calendars, and never on a timer. The clock is asked afresh each time so a new time zone
- * takes effect on resume. After each change to an event it calls [onWritten].
+ * Owns the calendar screen's state. It reloads when the view moves, when load-affecting settings change and when
+ * the device reports a change to its calendars, and never on a timer. The clock is asked afresh each time so a new
+ * time zone takes effect on resume. After each change to an event it calls [onWritten].
  */
 internal class CalendarModel(
     private val repository: CalendarRepository,
@@ -54,9 +63,13 @@ internal class CalendarModel(
     private val current = MutableStateFlow(saved.restore(clock()))
     val state = current.asStateFlow()
     private val loads = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    private val queries = MutableStateFlow("")
+    private val searches = MutableSharedFlow<String>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
     private val requests = MutableStateFlow<LaunchRequest?>(null)
     private val settled = MutableStateFlow(false)
+    private val loadedSettings = MutableStateFlow<LoadSettings?>(null)
     private val desk = EventDesk(
         current = current,
         links = DeskLinks(
@@ -81,7 +94,7 @@ internal class CalendarModel(
                 }
             }
         }
-        viewModelScope.launch { queries.collectLatest { search(it) } }
+        viewModelScope.launch { searches.collectLatest { search(it) } }
         viewModelScope.launch { requests.filterNotNull().collectLatest { answer(it) } }
     }
 
@@ -109,18 +122,20 @@ internal class CalendarModel(
                 device(action)
             }
         }
-        // Only these can change what the calendar has to read. Typing in the editor or the search box cannot,
-        // and a save, a delete or an answer reloads once it is stored.
-        if (action is Nav || action is Device || action is Pick.Open) loads.tryEmit(Unit)
+        // Only actions that change the visible range or device clock reload. Typing, switching tabs, opening an
+        // already-loaded event or queuing a launch request do not, and writes reload once stored.
+        if (action.needsReload()) loads.tryEmit(Unit)
     }
 
     /**
-     * Reads the calendar again under settings that were just read or changed. Call it once the saved settings are
-     * read, and not before: what a widget or a reminder asked for waits for the first call.
+     * Reads the calendar again when settings that affect loaded data were just read or changed. Call it once the
+     * saved settings are read, and not before: what a widget or a reminder asked for waits for the first call.
      */
     fun onSettingsChanged() {
+        val shown = settings()
+        val next = LoadSettings(shown.view.defaultView, shown.view.isDeclinedShown, shown.hidden)
         settled.value = true
-        loads.tryEmit(Unit)
+        if (loadedSettings.value != next) loads.tryEmit(Unit)
     }
 
     private suspend fun load() {
@@ -135,10 +150,11 @@ internal class CalendarModel(
                 now = now,
             )
             val shown = settings()
+            loadedSettings.value = LoadSettings(shown.view.defaultView, shown.view.isDeclinedShown, shown.hidden)
             current.update { it.with(loaded, shown) }
             current.value.selected?.let { desk.showDetail(it) }
-            // What a search found may have changed too.
-            current.value.search?.let { search(it.query) }
+            // Re-run any open search through the single search pipeline so reloads cannot race typing.
+            current.value.search?.let { searches.tryEmit(it.query) }
         }
     }
 
@@ -158,11 +174,18 @@ internal class CalendarModel(
 
     private fun find(action: Find) {
         when (action) {
-            Find.Open -> current.update { it.copy(search = it.search ?: SearchState()) }
-            is Find.Query -> current.update { it.copy(search = it.search?.copy(query = action.text)) }
-            Find.Close -> current.update { it.copy(search = null) }
+            Find.Open -> {
+                current.update { it.copy(search = it.search ?: SearchState()) }
+            }
+            is Find.Query -> {
+                current.update { it.copy(search = it.search?.copy(query = action.text)) }
+                searches.tryEmit(action.text)
+            }
+            Find.Close -> {
+                current.update { it.copy(search = null) }
+                searches.tryEmit("")
+            }
         }
-        queries.value = current.value.search?.query.orEmpty()
     }
 
     private fun device(action: Device) {

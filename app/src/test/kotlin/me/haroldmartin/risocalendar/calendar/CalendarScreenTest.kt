@@ -411,6 +411,9 @@ class CalendarScreenTest {
         // The draft is on its way, so the field must not show words that would not be stored.
         title.performTextInput(" in the park")
         title.assert(hasText("Picnic")).assert(!hasText("in the park", substring = true))
+        ui.onNode(hasText("Repeat")).tap()
+        ui.onNodeWithText("Weekly").assertDoesNotExist()
+        ui.onNodeWithText("Save").assertExists()
         answers[0].complete(false)
         val failure = "Could not save the event. Your changes are still in the editor."
         ui.onNode(hasText(failure) and hasAnyAncestor(isDialog())).assertIsDisplayed()

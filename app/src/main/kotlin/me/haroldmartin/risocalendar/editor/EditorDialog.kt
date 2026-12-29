@@ -76,20 +76,26 @@ internal fun EditorDialog(
     start: EditorPage = EditorPage.Form,
 ) {
     var page by rememberSaveable { mutableStateOf(start) }
+    val isEditable = !editor.isSaving
     val form = EditorForm(
         editor = editor,
         board = board,
         paging = links.paging,
         onChange = { links.onAction(Write.Change(it)) },
-        onPage = { page = it },
+        onPage = { if (!editor.isSaving) page = it },
     )
     val isForm = page == EditorPage.Form
     val isSplit = isForm && isRoomy()
-    val back = { if (isForm) links.onAction(Write.Close()) else page = page.parent() }
+    val back: () -> Unit = {
+        when {
+            isForm -> links.onAction(Write.Close())
+            isEditable -> page = page.parent()
+        }
+    }
     val save = RisoPickerAction(
         label = stringResource(R.string.save),
         onClick = { links.onAction(Write.Save) },
-        enabled = !editor.isSaving && editor.problems().isEmpty(),
+        enabled = isEditable && editor.problems().isEmpty(),
     )
     // The dialog always has one pane, and the form splits itself in two. Riso Compose 0.4.0 fails with a Compose
     // runtime error when a pane that gains a text field moves between its one- and two-pane arrangements.

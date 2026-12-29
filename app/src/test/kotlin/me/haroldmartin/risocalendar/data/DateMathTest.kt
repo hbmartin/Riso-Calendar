@@ -1,0 +1,136 @@
+package me.haroldmartin.risocalendar.data
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.ZoneOffset
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DateMathTest {
+    private val zone = ZoneId.of("Europe/Berlin")
+
+    private fun event(start: LocalDateTime, end: LocalDateTime, allDay: Boolean = false): EventInstance {
+        val at = if (allDay) ZoneOffset.UTC else zone
+        return EventInstance(
+            eventId = 1,
+            calendarId = 1,
+            title = "",
+            location = "",
+            begin = start.atZone(at).toInstant().toEpochMilli(),
+            end = end.atZone(at).toInstant().toEpochMilli(),
+            isAllDay = allDay,
+            rsvp = Rsvp.None,
+            isRecurring = false,
+            organizer = "",
+        )
+    }
+
+    @Test
+    fun weekStartsOnTheChosenDay() {
+        val tuesday = LocalDate.of(2026, 12, 29)
+        assertEquals(LocalDate.of(2026, 12, 28), weekOf(tuesday, DayOfWeek.MONDAY).first())
+        assertEquals(LocalDate.of(2026, 12, 27), weekOf(tuesday, DayOfWeek.SUNDAY).first())
+        assertEquals(LocalDate.of(2026, 12, 26), weekOf(tuesday, DayOfWeek.SATURDAY).first())
+        assertEquals(7, weekOf(tuesday, DayOfWeek.MONDAY).size)
+    }
+
+    @Test
+    fun monthGridHoldsWholeWeeksAroundTheMonth() {
+        val december = monthGrid(YearMonth.of(2026, 12), DayOfWeek.MONDAY)
+        assertEquals(5, december.size)
+        assertEquals(LocalDate.of(2026, 11, 30), december.first().first())
+        assertEquals(LocalDate.of(2027, 1, 3), december.last().last())
+        val february = monthGrid(YearMonth.of(2026, 2), DayOfWeek.SUNDAY)
+        assertEquals(4, february.size)
+        assertEquals(LocalDate.of(2026, 2, 1), february.first().first())
+        val august = monthGrid(YearMonth.of(2026, 8), DayOfWeek.MONDAY)
+        assertEquals(6, august.size)
+        assertTrue(august.all { it.size == 7 })
+    }
+
+    @Test
+    fun weekNumbersFollowTheWeekStart() {
+        assertEquals(53, weekNumber(LocalDate.of(2026, 12, 29), DayOfWeek.MONDAY))
+        assertEquals(1, weekNumber(LocalDate.of(2026, 12, 29), DayOfWeek.SUNDAY))
+        assertEquals(1, weekNumber(LocalDate.of(2027, 1, 4), DayOfWeek.MONDAY))
+    }
+
+    @Test
+    fun allDayEventsStayOnTheirOwnDays() {
+        val day = LocalDate.of(2026, 12, 29)
+        val allDay = event(day.atStartOfDay(), day.plusDays(1).atStartOfDay(), allDay = true)
+        assertEquals(day, allDay.firstDay(zone))
+        assertEquals(day, allDay.lastDay(ZoneId.of("Pacific/Auckland")))
+        assertTrue(allDay.isOn(day, ZoneId.of("America/Los_Angeles")))
+        assertFalse(allDay.isOn(day.plusDays(1), zone))
+        assertNull(allDay.slotOn(day, zone))
+    }
+
+    @Test
+    fun eventsEndingAtMidnightDoNotTouchTheNextDay() {
+        val day = LocalDate.of(2026, 12, 29)
+        val late = event(day.atTime(22, 0), day.plusDays(1).atStartOfDay())
+        assertEquals(day, late.lastDay(zone))
+        assertEquals(TimeSlot(start = 22 * 60, end = 24 * 60), late.slotOn(day, zone))
+        assertNull(late.slotOn(day.plusDays(1), zone))
+    }
+
+    @Test
+    fun slotsAreClippedToTheDayAndKeepAMinimumHeight() {
+        val day = LocalDate.of(2026, 12, 29)
+        val overnight = event(day.atTime(23, 0), day.plusDays(1).atTime(2, 0))
+        assertEquals(TimeSlot(start = 23 * 60, end = 24 * 60), overnight.slotOn(day, zone))
+        assertEquals(TimeSlot(start = 0, end = 120), overnight.slotOn(day.plusDays(1), zone))
+        val brief = event(day.atTime(9, 0), day.atTime(9, 5))
+        assertEquals(TimeSlot(start = 540, end = 570), brief.slotOn(day, zone))
+        val instant = event(day.atTime(23, 55), day.atTime(23, 55))
+        assertEquals(TimeSlot(start = 1410, end = 1440), instant.slotOn(day, zone))
+    }
+
+    @Test
+    fun overlappingEventsShareTheWidth() {
+        val placed = placeInColumns(
+            listOf(
+                "a" to TimeSlot(540, 660),
+                "b" to TimeSlot(600, 720),
+                "c" to TimeSlot(660, 700),
+                "d" to TimeSlot(900, 960),
+            ),
+        ).associateBy { it.item }
+        assertEquals(0 to 2, placed.getValue("a").run { column to columns })
+        assertEquals(1 to 2, placed.getValue("b").run { column to columns })
+        assertEquals(0 to 2, placed.getValue("c").run { column to columns })
+        assertEquals(0 to 1, placed.getValue("d").run { column to columns })
+    }
+
+    @Test
+    fun dayRangeCoversLocalAndAllDayEvents() {
+        val day = LocalDate.of(2026, 12, 29)
+        val west = dayRange(day, day, ZoneId.of("America/Los_Angeles"))
+        val utcBegin = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        assertEquals(utcBegin, west.begin)
+        assertEquals(utcBegin + 32 * 3_600_000L, west.end)
+    }
+
+    @Test
+    fun draftsStoreAllDayEventsAsUtcDays() {
+        val day = LocalDate.of(2026, 12, 29)
+        val draft = EventDraft(
+            calendarId = 1,
+            start = day.atTime(9, 0),
+            end = day.plusDays(1).atTime(10, 0),
+            zone = zone,
+            isAllDay = true,
+        )
+        assertEquals(day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), draft.beginMillis())
+        assertEquals(day.plusDays(2).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), draft.endMillis())
+        val timed = draft.copy(isAllDay = false)
+        assertEquals(day.atTime(9, 0).atZone(zone).toInstant().toEpochMilli(), timed.beginMillis())
+    }
+}

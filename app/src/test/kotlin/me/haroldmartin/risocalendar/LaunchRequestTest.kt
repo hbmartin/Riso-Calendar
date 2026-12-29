@@ -48,6 +48,18 @@ class LaunchRequestTest {
     }
 
     @Test
+    fun anEventBeginsBeforeTheLastYearIsOver() {
+        val after = LocalDate.of(2201, 1, 1).millis()
+        val last = LaunchRequest.Event(eventId = 7, begin = after - 1, end = after)
+        roundTrip(last)
+        assertNull(Intent(app.launchIntent(last)).putExtra("begin", after).toLaunchRequest())
+        assertNull(Intent(app.launchIntent(last)).putExtra("end", after + 1).toLaunchRequest())
+        val first = LocalDate.of(1900, 1, 1).millis()
+        roundTrip(LaunchRequest.Event(eventId = 7, begin = first, end = first))
+        assertNull(Intent(app.launchIntent(last)).putExtra("begin", first - 1).toLaunchRequest())
+    }
+
+    @Test
     fun aRequestWithPartsMissingIsIgnored() {
         val day = app.launchIntent(LaunchRequest.Day(today)).apply { removeExtra("day") }
         assertNull(day.toLaunchRequest())

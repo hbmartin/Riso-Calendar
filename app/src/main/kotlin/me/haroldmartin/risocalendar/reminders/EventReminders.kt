@@ -21,6 +21,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 // A reminder is trusted only when it was due recently: no more than a day ago and not in the future.
@@ -32,6 +34,10 @@ private const val RECENT = 5 * 60 * 1000L
 
 // Reminders arrive while no screen is open, so their work belongs to the process.
 private val work = processScope()
+
+// One delivery reads, posts and marks its reminders as shown before the next one reads. Two deliveries of the same
+// alarm would otherwise both find them unshown, and both would make a sound.
+private val posting = Mutex()
 
 /**
  * Posts the reminders the calendar announced for [alarmTime], off the main thread. A missing time means the
@@ -71,7 +77,7 @@ internal class EventReminders(
         return if (due == null || settings == null || !settings.events.isNotifying) {
             0
         } else {
-            withContext(io) { show(dueAlerts(due, settings, clock), settings, clock) }
+            withContext(io) { posting.withLock { show(dueAlerts(due, settings, clock), settings, clock) } }
         }
     }
 

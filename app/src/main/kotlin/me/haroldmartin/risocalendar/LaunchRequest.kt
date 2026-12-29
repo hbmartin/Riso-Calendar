@@ -61,7 +61,8 @@ internal fun Context.launchIntent(request: LaunchRequest): Intent {
 // Days and moments outside these years are nothing a calendar shows, and the far ends of what the extras can hold
 // cannot be turned into dates at all.
 private val YEARS = FIRST_YEAR..LAST_YEAR
-private val MOMENTS = Year.of(FIRST_YEAR).atDay(1).utcMillis()..Year.of(LAST_YEAR + 1).atDay(1).utcMillis()
+private val FIRST_MOMENT = Year.of(FIRST_YEAR).atDay(1).utcMillis()
+private val AFTER_LAST_MOMENT = Year.of(LAST_YEAR + 1).atDay(1).utcMillis()
 
 private fun LocalDate.utcMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
@@ -77,7 +78,8 @@ private fun Intent.event(): LaunchRequest? {
     val begin = getLongExtra(EXTRA_BEGIN, 0)
     val end = getLongExtra(EXTRA_END, 0)
     val isComplete = hasExtra(EXTRA_BEGIN) && hasExtra(EXTRA_END) && eventId >= 0
-    val isShowable = begin in MOMENTS && end in MOMENTS && end >= begin
+    // An event begins inside the years. It may end at the first moment after them, because an end is exclusive.
+    val isShowable = begin in FIRST_MOMENT until AFTER_LAST_MOMENT && end in begin..AFTER_LAST_MOMENT
     return if (isComplete && isShowable) LaunchRequest.Event(eventId, begin, end) else null
 }
 

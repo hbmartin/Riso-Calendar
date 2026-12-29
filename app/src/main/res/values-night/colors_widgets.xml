@@ -1,0 +1,5 @@
+<resources>
+    <color name="widget_paper">#000000</color>
+    <color name="widget_ink">#FFFFFF</color>
+    <color name="widget_muted">#999999</color>
+</resources>

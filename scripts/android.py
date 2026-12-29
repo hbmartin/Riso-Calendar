@@ -103,17 +103,26 @@ def inspect_release(apk, graph):
     require('application-debuggable' not in badging and 'android:debuggable' not in xml, 'Debuggable APK')
     require(re.search(r'android:allowBackup[^=]*=(?:\(type 0x12\))?(?:0x0|false)\b', xml), 'Backup policy changed')
     exported = re.findall(r'android:exported[^=]*=(?:\(type 0x12\))?(?:0xffffffff|true)\b', xml)
-    # ProfileInstaller is AndroidX's permission-protected baseline profile receiver.
-    allowed = [namespace + '.MainActivity']
+    # ProfileInstaller is AndroidX's permission-protected baseline profile receiver. The calendar provider
+    # sends reminders and change notices to the two receivers, which treat every delivery as untrusted.
+    ours = {namespace + name for name in ('.MainActivity', '.reminders.ReminderReceiver',
+                                          '.widget.WidgetRefreshReceiver')}
+    allowed = []
     for component in re.split(r'\bE: ', xml):
         if 'android:exported' in component and re.search(r'android:exported[^=]*=(?:0xffffffff|true)', component):
             if 'androidx.profileinstaller.ProfileInstallReceiver"' in component and 'android.permission.DUMP"' in component:
                 allowed.append('androidx.profileinstaller.ProfileInstallReceiver')
             else:
-                require(f'="{namespace}.MainActivity"' in component, 'Unexpected exported component')
-    require(len(exported) == len(allowed), 'Unexpected exported component')
+                names = [name for name in ours if f'="{name}"' in component]
+                require(len(names) == 1, 'Unexpected exported component')
+                allowed += names
+    require(len(exported) == len(allowed) and len(set(allowed)) == len(allowed), 'Unexpected exported component')
+    require(namespace + '.MainActivity' in allowed, 'Launcher is not exported')
     permissions = set(re.findall(r"uses-permission[^:]*: name='([^']+)'", badging))
-    unexpected = permissions - {app + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'}
+    # Calendar access reads and writes the device's synced calendars. Notifications show event reminders.
+    unexpected = permissions - {app + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
+                                'android.permission.READ_CALENDAR', 'android.permission.WRITE_CALENDAR',
+                                'android.permission.POST_NOTIFICATIONS'}
     require(not unexpected, f'Unexpected permissions: {unexpected}')
     require('FAILED' not in graph and 'releaseRuntimeClasspath' in graph, 'Unresolved release dependencies')
     for denied in ('com.google.android.gms:', 'com.google.firebase:', 'com.google.mlkit:', 'ui-test-manifest',

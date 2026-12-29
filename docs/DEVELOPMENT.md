@@ -14,20 +14,39 @@ sdkmanager "platforms;android-37.1" "build-tools;37.0.0" "platform-tools"
 
 The minimum device API is 29. The target is 37. The compiler needs the 37.1 platform. A local `sdk.dir` in `local.properties` also works. The helpers use Bash and Python 3.10+ with the standard library. On a machine with an unavailable Gradle cache, set `GRADLE_USER_HOME` to a writable directory before building. The first build needs the network for Gradle, Maven artifacts and Robolectric's Android runtime. Runtime functionality is offline.
 
-## Add the first feature
+## How the app is organized
 
-1. Open `Home.kt` below `app/src/main/kotlin`. Keep the `Home(title: String)` signature while replacing its body. For example, replace the welcome text with a count of locally stored notes. Remove unused imports and strings. For stateful features, expose immutable screen state and pass actions to the feature from its owner.
-2. Use `RisoTheme` typography, colors and spacing. `App.kt` places Home and the Settings button in a single `RisoScaffold`. The scaffold owns insets, scrolling, snap behavior and page buttons. Avoid adding another full-height scroll or window padding to Home. For custom scrolling, give the pane bounded space, disable the scaffold's pane scrolling and pass the active `RisoPaging` configuration to `risoVerticalScroll`.
-3. Update the Home preview and review its screenshot. Keep the Settings route accessible and add a host test for your new behavior. Use the [device checklist](DEVICE-TESTING.md) to check large text and small windows.
+All code is in the `:app` module, under `app/src/main/kotlin/me/haroldmartin/risocalendar`.
+
+| Package | What it holds |
+| --- | --- |
+| `data` | Events, calendars and drafts, `CalendarRepository`, its `CalendarContract` implementation `DeviceCalendar`, repeat rules and date math. |
+| `settings` | `Settings`, its DataStore, `SettingsModel` and the Settings screen. |
+| `calendar` | `CalendarModel`, the screen's state and actions, the Week, Month and Year views, the side pane and its lists, the event detail and first-run screens. |
+| `editor` | The new event and edit event dialog with its pages for dates, times, time zone, repeat, calendar and reminders. |
+| `reminders` | The receiver that turns the calendar storage's reminder broadcasts into notifications. |
+| `widget` | The Agenda, Month and Today widgets, drawn with `RemoteViews`. |
+| `ui` | Small shared pieces: formats, the calendar mark, paged columns, the segmented toggle. |
+
+Screens depend on `CalendarRepository`, never on the device's calendar storage. Tests and the debug **Sample calendar** use the in-memory `SampleCalendar` from the debug source set. A feature that needs new calendar data starts in the repository interface, then `DeviceCalendar` and `SampleCalendar`.
+
+`CalendarModel` takes one `CalendarAction` at a time and exposes one immutable `CalendarState`. `Board` joins that state with the settings for drawing. Add a screen behavior as an action, handle it in the model or `EventDesk`, and cover it with a host test in `app/src/test`.
+
+Keep these rules when changing the screens.
+
+1. Use `RisoTheme` typography, colors and spacing. `CalendarScreen` gives `RisoScaffold` one pane and divides it by the window's shape, so the layout also holds in split screen. Lists scroll through `PagedColumn`, which shows page buttons only when the content overflows.
+2. Give every calendar cue a second form besides color. Calendars have a shape mark, the selected day and the open event are framed or inverted, and unanswered invitations have a text label.
+3. Redraw only when something changed. The model reloads on an action, on resume and when the calendar storage reports a change. Widgets redraw on the same signals and on one inexact alarm for the next event end or midnight. Nothing runs on a timer.
 4. Edit `app/src/main/res/drawable/press.xml` to replace the black foreground vector. The adaptive icon at `res/mipmap-anydpi/ic_launcher.xml` uses the same silhouette for its monochrome mask. Check a small icon on light, dark and themed launchers, including circular crops. Review `res/values/strings.xml`, application ID, license and privacy policy before distribution.
 
 ### Where behavior lives
 
 - `MainActivity` enables edge-to-edge drawing, collects lifecycle-aware state and sets the window surface and bar contrast. The OS launch window follows the system theme. An explicit Paper or Ink override takes effect when local preferences load, so the launch window may briefly differ on a cold start.
-- `App` restores the Settings route and handles Back. Theme defaults to System. Paper and Ink force the light and dark Riso palettes. The initial loading surface is blank.
-- `SettingsStore` reads and atomically saves theme and hardware paging together in app-private Preferences DataStore. Rows keep keyboard focus during saves. `SettingsModel` displays the last confirmed values and combines new edits into the next write. Repeated taps while the switch still shows On all request Off. After a write failure, Retry or a new edit saves the latest requested combination. A read failure exposes defaults with editing disabled until Retry succeeds. The error message and Retry stay in place during either retry. Keep stored key names and enum values stable or provide a migration.
+- `App` shows the calendar, restores the Settings route and handles Back. Theme defaults to System. Paper and Ink force the light and dark Riso palettes. The initial loading surface is blank.
+- `MainActivity` also owns what needs an activity: the permission prompts, links into the system settings, and the requests from widgets and reminders, which it validates in `LaunchRequest` before acting on them.
+- `SettingsStore` reads and atomically saves every setting together in app-private Preferences DataStore, including each calendar's color and whether it is hidden. Rows keep keyboard focus during saves. `SettingsModel` displays the last confirmed values and combines new edits into the next write. Repeated taps while the switch still shows On all request Off. After a write failure, Retry or a new edit saves the latest requested combination. A read failure exposes defaults with editing disabled until Retry succeeds. The error message and Retry stay in place during either retry. Keep stored key names and enum values stable or provide a migration.
 - `src/debug` provides Diagnostics. `src/release` supplies a no-op entry. Put synthetic data and debugging controls in the debug source set. Avoid polling, continuous animations, timer-driven redraws and transient-only errors.
-- The manifest disables backup. The rules in `res/xml/backup_rules.xml` exclude all nine storage domains from cloud backup and device transfer, including the files directory that holds DataStore preferences. The starter needs no Internet permission, account, Play Services or vendor SDK. Review the data policy, tests and release checks together when adding a capability.
+- The manifest disables backup. The rules in `res/xml/backup_rules.xml` exclude all nine storage domains from cloud backup and device transfer, including the files directory that holds DataStore preferences. The app needs no Internet permission, sign-in, Play Services or vendor SDK. It holds `READ_CALENDAR` and `WRITE_CALENDAR` for the device's calendars and `POST_NOTIFICATIONS` for reminder pop-ups, and asks for each only when the user chooses to. Events stay in the device's calendar storage. The app stores only its settings. Review the data policy, tests and release checks together when adding a capability.
 
 ## Run checks
 
@@ -50,7 +69,7 @@ semgrep scan --error --config config/semgrep/android.yml --config config/semgrep
   .github/actions .github/workflows scripts/device.py
 ```
 
-Previews in `app/src/screenshotTest/kotlin/preview/Screens.kt` fix the title, size, palette, locale and font scale. The title stays constant through initialization. Compare Paper Home, Ink Settings and double-size RTL Settings. To accept an intentional change, run `./gradlew :app:updateDebugScreenshotTest`, inspect the images in `app/src/screenshotTestDebug/reference/` and commit them with the UI change. A screenshot plugin path encoding bug can cause `NoSuchFileException` in checkouts with non-ASCII characters in the absolute path. Use an ASCII checkout path for these tasks. Spaces in the path and Unicode in the app label work.
+Previews in `app/src/screenshotTest/kotlin/preview/Screens.kt` fix the day, the sample events, size, palette, locale and font scale. They cover Week, Month and Year in landscape and portrait, a 6-inch window, the event detail, the side pane's lists, the editor and its pages, the first-run screens, Ink, and double-size RTL. To accept an intentional change, run `./gradlew :app:updateDebugScreenshotTest`, inspect the images in `app/src/screenshotTestDebug/reference/` and commit them with the UI change. A screenshot plugin path encoding bug can cause `NoSuchFileException` in checkouts with non-ASCII characters in the absolute path. Use an ASCII checkout path for these tasks. Spaces in the path and Unicode in the app label work.
 
 ## Maintain a generated project
 

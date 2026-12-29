@@ -1,0 +1,28 @@
+<resources>
+    <string name="widget_agenda_name">Agenda</string>
+    <string name="widget_agenda_description">Your upcoming events for the next two weeks.</string>
+    <string name="widget_month_name">Month</string>
+    <string name="widget_month_description">This month, with a mark under each day that has events.</string>
+    <string name="widget_today">Today</string>
+    <string name="widget_today_description">Today\'s date and your next event.</string>
+    <string name="widget_new_event">New event</string>
+    <string name="widget_tomorrow">Tomorrow</string>
+    <string name="widget_all_day">All day</string>
+    <string name="widget_until">Until %1$s</string>
+    <string name="widget_no_title">(No title)</string>
+    <string name="widget_no_events">No upcoming events</string>
+    <string name="widget_nothing_else">Nothing else today</string>
+    <string name="widget_needs_access">Tap to allow calendar access</string>
+    <string name="widget_weekday_month">%1$s · %2$s</string>
+    <string name="widget_next_event">%1$s %2$s</string>
+    <string name="widget_today_date">Today, %1$s</string>
+    <plurals name="widget_day_events">
+        <item quantity="one">%1$s, %2$d event</item>
+        <item quantity="other">%1$s, %2$d events</item>
+    </plurals>
+    <string name="reminder_channel">Event reminders</string>
+    <string name="reminder_channel_description">Pop-ups for the reminders set on your events.</string>
+    <string name="reminder_dismiss">Dismiss</string>
+    <string name="reminder_time_range">%1$s – %2$s</string>
+    <string name="reminder_details">%1$s · %2$s</string>
+</resources>

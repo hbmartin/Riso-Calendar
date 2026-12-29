@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- A calendar page: outline, two binding rings, a rule under the header and one marked day. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M4,5 H20 V21 H4 Z M6,11 V19 H18 V11 Z M6,7 V9 H18 V7 Z M7,2 H9 V5 H7 Z M15,2 H17 V5 H15 Z M13,14 H16 V17 H13 Z" />
+</vector>

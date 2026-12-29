@@ -1,0 +1,6 @@
+<resources>
+    <!-- Widgets are drawn by the launcher, outside RisoTheme, so its paper and ink colors are repeated here. -->
+    <color name="widget_paper">#FFFFFF</color>
+    <color name="widget_ink">#000000</color>
+    <color name="widget_muted">#666666</color>
+</resources>

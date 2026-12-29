@@ -1,0 +1,127 @@
+package me.haroldmartin.risocalendar.editor
+
+import me.haroldmartin.risocalendar.data.EventDraft
+import me.haroldmartin.risocalendar.data.Frequency
+import me.haroldmartin.risocalendar.data.Recurrence
+import me.haroldmartin.risocalendar.data.Repeat
+import me.haroldmartin.risocalendar.data.RepeatEnd
+import me.haroldmartin.risocalendar.data.WORK_DAYS
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneOffset
+
+class DraftEditsTest {
+    private val start = LocalDateTime.of(2026, 12, 29, 14, 0)
+    private val draft = EventDraft(calendarId = 1, start = start, end = start.plusMinutes(90), zone = ZoneOffset.UTC)
+
+    @Test
+    fun movingTheStartKeepsTheLength() {
+        val moved = draft.startingOn(LocalDate.of(2027, 1, 4)).startingAtTime(LocalTime.of(9, 15))
+        assertEquals(LocalDateTime.of(2027, 1, 4, 9, 15), moved.start)
+        assertEquals(LocalDateTime.of(2027, 1, 4, 10, 45), moved.end)
+    }
+
+    @Test
+    fun movingTheStartOfABackwardsDraftEndsItAtTheStart() {
+        val backwards = draft.copy(end = start.minusHours(1))
+        assertEquals(setOf(Problem.EndsBeforeStart), backwards.problems())
+        val moved = backwards.startingAtTime(LocalTime.of(16, 0))
+        assertEquals(moved.start, moved.end)
+        assertTrue(moved.problems().isEmpty())
+    }
+
+    @Test
+    fun movingTheEndLeavesTheStartAlone() {
+        val longer = draft.endingOn(LocalDate.of(2026, 12, 30)).endingAtTime(LocalTime.of(8, 0))
+        assertEquals(start, longer.start)
+        assertEquals(LocalDateTime.of(2026, 12, 30, 8, 0), longer.end)
+        assertEquals(setOf(Problem.EndsBeforeStart), draft.endingAtTime(LocalTime.of(13, 0)).problems())
+    }
+
+    @Test
+    fun anAllDayEventOnlyNeedsItsDaysInOrder() {
+        val sameDay = draft.copy(isAllDay = true, end = start.minusHours(3))
+        assertTrue(sameDay.problems().isEmpty())
+        assertEquals(setOf(Problem.EndsBeforeStart), sameDay.endingOn(LocalDate.of(2026, 12, 28)).problems())
+    }
+
+    @Test
+    fun choosingAFrequencyKeepsTheRestOfTheRule() {
+        val weekly = draft.repeating(Frequency.Weekly).every(2).onWeekdays(WORK_DAYS).happening(6)
+        assertEquals(
+            Repeat.Rule(Recurrence(Frequency.Weekly, interval = 2, days = WORK_DAYS, end = RepeatEnd.Count(6))),
+            weekly.repeat,
+        )
+        val monthly = weekly.repeating(Frequency.Monthly)
+        assertEquals(
+            Repeat.Rule(Recurrence(Frequency.Monthly, interval = 2, end = RepeatEnd.Count(6))),
+            monthly.repeat,
+        )
+        assertEquals(Repeat.None, monthly.repeating(null).repeat)
+    }
+
+    @Test
+    fun repeatEditsDoNothingWithoutARule() {
+        assertEquals(draft, draft.every(3).happening(4).onWeekdays(setOf(DayOfWeek.MONDAY)))
+        assertNull(draft.recurrence)
+    }
+
+    @Test
+    fun aScheduleFromAnotherAppIsKeptUntilAFrequencyIsChosen() {
+        val raw = draft.copy(repeat = Repeat.Raw("FREQ=MONTHLY;BYSETPOS=-1;BYDAY=FR"))
+        assertEquals(Pace.Other, raw.repeat.pace())
+        assertEquals(raw, raw.every(2))
+        assertEquals(Repeat.Rule(Recurrence(Frequency.Daily)), raw.repeating(Frequency.Daily).repeat)
+    }
+
+    @Test
+    fun theSeriesEndSwitchesBetweenItsThreeForms() {
+        val weekly = draft.repeating(Frequency.Weekly)
+        val dated = weekly.endingBy(EndKind.Date)
+        assertEquals(RepeatEnd.Until(LocalDate.of(2027, 1, 29)), dated.recurrence?.end)
+        assertEquals(EndKind.Date, dated.recurrence?.endKind())
+        val counted = dated.endingBy(EndKind.Count)
+        assertEquals(EndKind.Count, counted.recurrence?.endKind())
+        assertEquals(RepeatEnd.Never, counted.endingBy(EndKind.Never).recurrence?.end)
+    }
+
+    @Test
+    fun aSeriesThatEndsBeforeItStartsIsAProblem() {
+        val weekly = draft.repeating(Frequency.Weekly)
+        val early = weekly.editingRepeat { it.copy(end = RepeatEnd.Until(LocalDate.of(2026, 12, 1))) }
+        assertEquals(setOf(Problem.RepeatEndsBeforeStart), early.problems())
+        val late = weekly.editingRepeat { it.copy(end = RepeatEnd.Until(LocalDate.of(2026, 12, 29))) }
+        assertTrue(late.problems().isEmpty())
+    }
+
+    @Test
+    fun guestsNeedAnAddressAndAreListedOnce() {
+        assertTrue("  mira@example.com ".isEmail())
+        listOf("mira", "mira@", "@example.com", "mira@example", "mi ra@example.com", "").forEach {
+            assertFalse(it, it.isEmail())
+        }
+        val invited = draft.inviting(" mira@example.com ").inviting("MIRA@example.com").inviting("nobody")
+        assertEquals(listOf("mira@example.com"), invited.guests)
+        assertTrue(invited.uninviting("mira@example.com").guests.isEmpty())
+    }
+
+    @Test
+    fun remindersStayInOrderAndUnique() {
+        val reminded = draft.reminding(60, isOn = true).reminding(10, isOn = true).reminding(60, isOn = true)
+        assertEquals(listOf(10, 60), reminded.reminders)
+        assertEquals(listOf(60), reminded.reminding(10, isOn = false).reminders)
+    }
+
+    @Test
+    fun pagesLeadBackToWhereTheyWereOpened() {
+        assertEquals(EditorPage.Repeat, EditorPage.RepeatUntil.parent())
+        (EditorPage.entries - EditorPage.RepeatUntil).forEach { assertEquals(EditorPage.Form, it.parent()) }
+    }
+}

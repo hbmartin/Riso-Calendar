@@ -1,9 +1,11 @@
 package me.haroldmartin.risocalendar.editor
 
+import me.haroldmartin.risocalendar.data.EditTarget
 import me.haroldmartin.risocalendar.data.EventDraft
 import me.haroldmartin.risocalendar.data.Frequency
 import me.haroldmartin.risocalendar.data.Recurrence
 import me.haroldmartin.risocalendar.data.Repeat
+import me.haroldmartin.risocalendar.data.schedule
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -20,17 +22,26 @@ internal val COUNTS = 1..MAX_COUNT
 
 private val EMAIL = Regex("""[^@\s]+@[^@\s]+\.[^@\s]+""")
 
-/** Moves the start and keeps the event's length, the way calendars usually behave. */
-internal fun EventDraft.startingAt(moment: LocalDateTime): EventDraft {
-    val length = Duration.between(start, end)
+/**
+ * Moves the start and keeps the event's length, the way calendars usually behave. The length is read off the
+ * clock. The one exception is an event that ends earlier on the clock than it starts and still has a length,
+ * through the hour a clock change repeats: it keeps the time that really passes, as it would be stored for
+ * [target].
+ */
+internal fun EventDraft.startingAt(moment: LocalDateTime, target: EditTarget? = null): EventDraft {
+    val onClock = Duration.between(start, end)
+    val times = schedule(target)
+    val length = if (onClock.isNegative && !isAllDay) Duration.ofMillis(times.end - times.begin) else onClock
     return copy(start = moment, end = moment.plus(if (length.isNegative) Duration.ZERO else length))
 }
 
 /** Moves the event to start on [date], at the same time of day. */
-internal fun EventDraft.startingOn(date: LocalDate): EventDraft = startingAt(date.atTime(start.toLocalTime()))
+internal fun EventDraft.startingOn(date: LocalDate, target: EditTarget? = null): EventDraft =
+    startingAt(date.atTime(start.toLocalTime()), target)
 
 /** Starts the event at [time] on the same day. */
-internal fun EventDraft.startingAtTime(time: LocalTime): EventDraft = startingAt(start.toLocalDate().atTime(time))
+internal fun EventDraft.startingAtTime(time: LocalTime, target: EditTarget? = null): EventDraft =
+    startingAt(start.toLocalDate().atTime(time), target)
 
 /** Ends the event on [date]. */
 internal fun EventDraft.endingOn(date: LocalDate): EventDraft = copy(end = date.atTime(end.toLocalTime()))

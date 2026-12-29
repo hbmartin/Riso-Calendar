@@ -117,6 +117,25 @@ class DateMathTest {
     }
 
     @Test
+    fun anEventThroughTheRepeatedHourKeepsItsLength() {
+        val newYork = ZoneId.of("America/New_York")
+        val day = LocalDate.of(2026, 11, 1)
+        fun first(time: LocalDateTime) = time.atZone(newYork).withEarlierOffsetAtOverlap().toInstant().toEpochMilli()
+        fun second(time: LocalDateTime) = time.atZone(newYork).withLaterOffsetAtOverlap().toInstant().toEpochMilli()
+        val blank = event(day.atTime(1, 30), day.atTime(1, 30), at = newYork)
+        // From the first 01:30 to the second 01:15 is three quarters of an hour, though the clock runs backwards.
+        val through = blank.copy(begin = first(day.atTime(1, 30)), end = second(day.atTime(1, 15)))
+        assertEquals(TimeSlot(start = 90, end = 135), through.slotOn(day, newYork))
+        // From the first 01:30 to the second 01:30 is a whole hour.
+        val around = blank.copy(begin = first(day.atTime(1, 30)), end = second(day.atTime(1, 30)))
+        assertEquals(TimeSlot(start = 90, end = 150), around.slotOn(day, newYork))
+        // An event that ends later on the clock is drawn by the clock, like every other.
+        val later = blank.copy(begin = first(day.atTime(1, 10)), end = second(day.atTime(1, 50)))
+        assertEquals(TimeSlot(start = 70, end = 110), later.slotOn(day, newYork))
+        assertEquals(TimeSlot(start = 90, end = 120), blank.slotOn(day, newYork))
+    }
+
+    @Test
     fun overlappingEventsShareTheWidth() {
         val placed = placeInColumns(
             listOf(

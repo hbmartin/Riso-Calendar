@@ -202,7 +202,34 @@ class EventWritesTest {
         assertTrue(draft.copy(zone = ZoneOffset.UTC).problems().isEmpty())
     }
 
+    @Test
+    fun anEndMovedWithinTheRepeatedHourStaysAfterTheStart() {
+        // The event runs from the second 01:30 to 02:30. Its end is brought back to 01:45, which also happens twice.
+        val (draft, target) = detail().opened(EditScope.AllEvents)
+        val shorter = draft.copy(end = draft.start.plusMinutes(15))
+        assertTrue(shorter.problems(target).isEmpty())
+        assertTrue(resolver.updateEvent(shorter, target))
+        val values = requireNotNull(calendar.writes.single().values)
+        assertEquals(secondHalfPastOne, values.getAsLong(Events.DTSTART))
+        assertEquals(secondHalfPastOne + QUARTER, values.getAsLong(Events.DTEND))
+    }
+
+    @Test
+    fun aNewEventCanRunThroughTheRepeatedHour() {
+        // From 01:30 to 01:15 that morning can only be the first 01:30 and the second 01:15.
+        val start = LocalDateTime.of(2026, 11, 1, 1, 30)
+        val through = EventDraft(calendarId = 1, start = start, end = start.minusMinutes(15), zone = zone)
+        assertTrue(through.problems().isEmpty())
+        assertEquals(3 * QUARTER, through.schedule().end - through.schedule().begin)
+        // On any other morning it is a mistake, and so is an end before the hour began.
+        assertEquals(setOf(Problem.EndsBeforeStart), through.copy(end = start.minusMinutes(45)).problems())
+        val nextDay = start.plusDays(1)
+        val mistake = through.copy(start = nextDay, end = nextDay.minusMinutes(15))
+        assertEquals(setOf(Problem.EndsBeforeStart), mistake.problems())
+    }
+
     private companion object {
         const val EVENT = 7L
+        const val QUARTER = HOUR / 4
     }
 }

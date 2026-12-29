@@ -29,8 +29,14 @@ import me.haroldmartin.risocalendar.calendar.CalendarModel
 import me.haroldmartin.risocalendar.calendar.Device
 import me.haroldmartin.risocalendar.diagnostics.calendarRepository
 import me.haroldmartin.risocalendar.diagnostics.sampleMode
+import me.haroldmartin.risocalendar.reminders.createReminderChannel
 import me.haroldmartin.risocalendar.settings.DeviceSettings
 import me.haroldmartin.risocalendar.settings.SettingsModel
+import me.haroldmartin.risocalendar.settings.Status
+import me.haroldmartin.risocalendar.widget.refreshWidgets
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private val CALENDAR_PERMISSIONS = arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
@@ -54,6 +60,7 @@ class MainActivity :
     }
     private val calendarAccess = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         reportAccess()
+        refreshWidgets(applicationContext)
     }
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -62,6 +69,14 @@ class MainActivity :
         enableEdgeToEdge()
         if (savedInstanceState == null) open(intent)
         lifecycleScope.launch { sampleMode.collect { reportAccess() } }
+        // Widgets draw from the saved settings, so they follow every change once it is stored.
+        lifecycleScope.launch {
+            settings.state
+                .filter { it.status == Status.Ready }
+                .map { it.settings }
+                .distinctUntilChanged()
+                .collect { refreshWidgets(applicationContext) }
+        }
         val host = AppHost(
             onUpdate = settings::update,
             onRetry = settings::retry,
@@ -108,7 +123,9 @@ class MainActivity :
 
     override fun requestCalendarAccess() = calendarAccess.launch(CALENDAR_PERMISSIONS)
 
+    // The channel exists before the first reminder, so it can be tuned in the system settings right away.
     override fun requestNotifications() {
+        createReminderChannel()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }

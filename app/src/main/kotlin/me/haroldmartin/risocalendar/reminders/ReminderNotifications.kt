@@ -49,6 +49,8 @@ internal fun Context.reminderNotification(event: EventInstance, settings: Settin
         .setOnlyAlertOnce(true)
         .setAutoCancel(true)
         .setContentIntent(open)
+        // Swiping the reminder away dismisses it in the calendar too, as the Dismiss button does.
+        .setDeleteIntent(dismissIntent(event.eventId, event.begin))
         .addAction(0, getString(R.string.reminder_dismiss), dismissIntent(event.eventId, event.begin))
         .build()
 }

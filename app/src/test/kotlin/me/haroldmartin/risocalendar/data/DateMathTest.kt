@@ -15,8 +15,12 @@ import org.junit.Test
 class DateMathTest {
     private val zone = ZoneId.of("Europe/Berlin")
 
-    private fun event(start: LocalDateTime, end: LocalDateTime, allDay: Boolean = false): EventInstance {
-        val at = if (allDay) ZoneOffset.UTC else zone
+    private fun event(
+        start: LocalDateTime,
+        end: LocalDateTime,
+        allDay: Boolean = false,
+        at: ZoneId = if (allDay) ZoneOffset.UTC else zone,
+    ): EventInstance {
         return EventInstance(
             eventId = 1,
             calendarId = 1,
@@ -91,6 +95,25 @@ class DateMathTest {
         assertEquals(TimeSlot(start = 540, end = 570), brief.slotOn(day, zone))
         val instant = event(day.atTime(23, 55), day.atTime(23, 55))
         assertEquals(TimeSlot(start = 1410, end = 1440), instant.slotOn(day, zone))
+    }
+
+    @Test
+    fun slotsFollowTheClockOnDaysTheClocksChange() {
+        val newYork = ZoneId.of("America/New_York")
+        val berlin = ZoneId.of("Europe/Berlin")
+        // The day is 23 hours long in spring and 25 in autumn, and ten o'clock stays at ten o'clock.
+        listOf(
+            LocalDate.of(2026, 3, 8) to newYork,
+            LocalDate.of(2026, 11, 1) to newYork,
+            LocalDate.of(2026, 3, 29) to berlin,
+            LocalDate.of(2026, 10, 25) to berlin,
+        ).forEach { (day, at) ->
+            val morning = event(day.atTime(10, 0), day.atTime(11, 30), at = at)
+            assertEquals("$day", TimeSlot(start = 600, end = 690), morning.slotOn(day, at))
+            val evening = event(day.atTime(22, 0), day.plusDays(1).atTime(1, 0), at = at)
+            assertEquals("$day", TimeSlot(start = 1320, end = 1440), evening.slotOn(day, at))
+            assertEquals("$day", TimeSlot(start = 0, end = 60), evening.slotOn(day.plusDays(1), at))
+        }
     }
 
     @Test

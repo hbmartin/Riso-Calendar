@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.content.Context
 import android.content.pm.PackageManager
+import android.provider.CalendarContract.CalendarAlerts
 import androidx.core.app.NotificationManagerCompat
 import me.haroldmartin.risocalendar.data.EventInstance
 import me.haroldmartin.risocalendar.data.guarded
@@ -11,6 +12,7 @@ import me.haroldmartin.risocalendar.settings.DeviceSettings
 import me.haroldmartin.risocalendar.settings.Settings
 import me.haroldmartin.risocalendar.settings.SettingsStore
 import me.haroldmartin.risocalendar.settings.visible
+import me.haroldmartin.risocalendar.widget.beginIn
 import me.haroldmartin.risocalendar.widget.endIn
 import me.haroldmartin.risocalendar.widget.processScope
 import java.io.IOException
@@ -90,17 +92,29 @@ internal class EventReminders(
     }
 
     // Leaves out events that are over and those the user hides in the app, by the same rule as the calendar view.
+    // An event counts as running for a few minutes from its start, so a reminder at the start of an event with no
+    // length still arrives.
     private fun dueAlerts(due: LongRange, settings: Settings, clock: Clock): List<Alert> {
         val alerts = context.contentResolver.guarded(emptyList()) { queryAlerts(due.start, due.endInclusive) }
         val shown = settings.visible(alerts.map { it.event }).toSet()
-        return alerts.filter { it.event in shown && it.event.endIn(clock.zone) > clock.millis() }
+        return alerts.filter { alert ->
+            val over = maxOf(alert.event.endIn(clock.zone), alert.event.beginIn(clock.zone) + RECENT)
+            alert.event in shown && over > clock.millis()
+        }
     }
 
     private fun show(alerts: List<Alert>, settings: Settings, clock: Clock): Int {
         val notifications = NotificationManagerCompat.from(context)
         if (alerts.isNotEmpty()) context.createReminderChannel()
+        // A reminder the calendar has not shown yet makes itself heard, also when an earlier one for the same
+        // occurrence is still on screen. One that was shown before is only drawn again.
+        val fresh = alerts
+            .filter { it.state == CalendarAlerts.STATE_SCHEDULED }
+            .map { it.event.eventId to it.event.begin }
+            .toSet()
         val posted = alerts.distinctBy { it.event.eventId to it.event.begin }.filter { alert ->
-            notifications.post(alert.event, context.reminderNotification(alert.event, settings, clock))
+            val style = ReminderStyle(settings, clock, isAlerting = (alert.event.eventId to alert.event.begin) in fresh)
+            notifications.post(alert.event, context.reminderNotification(alert.event, style))
         }
         val shown = posted.map { it.event.eventId to it.event.begin }.toSet()
         val fired = alerts.filter { (it.event.eventId to it.event.begin) in shown }

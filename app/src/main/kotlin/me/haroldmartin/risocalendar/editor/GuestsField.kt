@@ -73,15 +73,21 @@ private fun GuestLine(guest: String, onRemove: () -> Unit, modifier: Modifier = 
     }
 }
 
+/**
+ * The [known] addresses that contain what has been [typed] so far and are not [invited] yet. Addresses are the
+ * same whatever their capitals.
+ */
+internal fun suggestGuests(typed: String, known: List<String>, invited: List<String>): List<String> = known
+    .asSequence()
+    .filter { address -> typed.isNotEmpty() && address.contains(typed, ignoreCase = true) }
+    .filter { address -> invited.none { it.equals(address, ignoreCase = true) } }
+    .take(MAX_SUGGESTIONS)
+    .toList()
+
 // Addresses seen on other events that contain what has been typed so far.
 @Composable
 private fun Suggestions(typed: String, form: EditorForm, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
-    val invited = form.editor.draft.guests
-    val matches = form.editor.suggestions
-        .asSequence()
-        .filter { typed.isNotEmpty() && it.contains(typed, ignoreCase = true) && it !in invited }
-        .take(MAX_SUGGESTIONS)
-        .toList()
+    val matches = suggestGuests(typed, known = form.editor.suggestions, invited = form.editor.draft.guests)
     Column(modifier) {
         matches.forEach { address -> RisoLink(text = address, onClick = { onPick(address) }) }
     }

@@ -18,9 +18,9 @@ import me.haroldmartin.risocalendar.settings.Settings
 import me.haroldmartin.risocalendar.settings.TimeFormat
 import me.haroldmartin.risocalendar.settings.ViewOptions
 import me.haroldmartin.risocalendar.toLaunchRequest
-import me.haroldmartin.risocalendar.widget.FakeCalendar
-import me.haroldmartin.risocalendar.widget.MemorySettings
-import me.haroldmartin.risocalendar.widget.awaitUntil
+import me.haroldmartin.risocalendar.testing.FakeCalendar
+import me.haroldmartin.risocalendar.testing.MemorySettings
+import me.haroldmartin.risocalendar.testing.awaitUntil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,6 +30,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import java.time.Clock
+import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
@@ -85,7 +86,7 @@ class RemindersTest {
         assertEquals("9:10 – 10:10 · Room 4", notification.text())
         assertEquals(Notification.CATEGORY_EVENT, notification.category)
         assertTrue(notification.flags and Notification.FLAG_AUTO_CANCEL != 0)
-        assertTrue(notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertEquals(0, notification.flags and Notification.FLAG_ONLY_ALERT_ONCE)
         val channel = manager.getNotificationChannel(notification.channelId)
         assertEquals("Event reminders", channel.name.toString())
         assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
@@ -95,9 +96,39 @@ class RemindersTest {
         assertEquals(CalendarAlerts.STATE_FIRED, alert[CalendarAlerts.STATE])
         assertEquals(now, alert[CalendarAlerts.RECEIVED_TIME])
 
-        // The same announcement again replaces the notification instead of adding one.
+        // The same announcement again replaces the notification instead of adding one, and stays quiet.
         assertEquals(1, post(now))
-        assertEquals(1, posted().size)
+        assertTrue(posted().single().flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+    }
+
+    @Test
+    fun aLaterReminderForTheSameEventAlertsAgain() = runTest {
+        val begin = now + 30 * MINUTE
+        calendar.alert(id = 1, title = "Dentist", alarmTime = now, begin = begin, end = begin + HOUR)
+        assertEquals(1, post(now))
+        // Twenty minutes on, the ten-minute reminder for the same occurrence is due.
+        val later = now + 20 * MINUTE
+        val second = calendar.alert(id = 2, title = "Dentist", alarmTime = later, begin = begin, end = begin + HOUR)
+        second[CalendarAlerts.EVENT_ID] = 101L
+        val reminders = EventReminders(app, MemorySettings(on), StandardTestDispatcher(testScheduler))
+        assertEquals(1, reminders.post(later, Clock.fixed(Instant.ofEpochMilli(later), zone)))
+        assertEquals(0, posted().single().flags and Notification.FLAG_ONLY_ALERT_ONCE)
+        assertEquals(CalendarAlerts.STATE_FIRED, second[CalendarAlerts.STATE])
+    }
+
+    @Test
+    fun aReminderAtTheStartOfAnEventWithNoLengthArrives() = runTest {
+        calendar.alert(id = 1, title = "Call the plumber", alarmTime = now, begin = now, end = now)
+        assertEquals(1, post(now))
+        assertEquals("Call the plumber", posted().single().title())
+    }
+
+    @Test
+    fun anEventWithNoLengthIsOverAFewMinutesAfterItsStart() = runTest {
+        val begin = now - 10 * MINUTE
+        calendar.alert(id = 1, title = "Call the plumber", alarmTime = begin, begin = begin, end = begin)
+        assertEquals(0, post(begin))
+        assertTrue(posted().isEmpty())
     }
 
     @Test

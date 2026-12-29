@@ -19,9 +19,13 @@ import me.haroldmartin.risocalendar.R
 import me.haroldmartin.risocalendar.data.DeviceCalendar
 import me.haroldmartin.risocalendar.settings.DeviceSettings
 import me.haroldmartin.risocalendar.settings.Settings
+import me.haroldmartin.risocalendar.settings.SettingsStore
 import me.haroldmartin.risocalendar.settings.TimeFormat
 import me.haroldmartin.risocalendar.settings.ViewOptions
 import me.haroldmartin.risocalendar.settings.WeekStart
+import me.haroldmartin.risocalendar.testing.FakeCalendar
+import me.haroldmartin.risocalendar.testing.MemorySettings
+import me.haroldmartin.risocalendar.testing.awaitUntil
 import me.haroldmartin.risocalendar.toLaunchRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,6 +37,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.util.ReflectionHelpers
+import java.io.IOException
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
@@ -301,6 +306,36 @@ class WidgetsTest {
         ReflectionHelpers.getField<MutableMap<Int, Any>>(shadowOf(manager), "widgetInfos").clear()
         refreshWidgets(app).join()
         assertEquals(0, alarms.scheduledAlarms.size)
+    }
+
+    @Test
+    fun aBroadcastWithAnotherActionRedrawsNothing() = runTest {
+        DeviceSettings(app).save(Settings())
+        val manager = AppWidgetManager.getInstance(app)
+        val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
+        shadowOf(manager).bindAppWidgetId(1, ComponentName(app, WidgetKind.Agenda.provider))
+        WidgetRefreshReceiver().onReceive(app, Intent("com.example.SOMETHING_ELSE"))
+        WidgetRefreshReceiver().onReceive(app, null)
+        // A redraw always ends by setting the refresh alarm, and it would have had time to.
+        Thread.sleep(300)
+        assertEquals(0, alarms.scheduledAlarms.size)
+        WidgetRefreshReceiver().onReceive(app, Intent(ACTION_REFRESH))
+        awaitUntil { alarms.scheduledAlarms.size == 1 }
+    }
+
+    @Test
+    fun withoutReadableSettingsNoEventIsShown() = runTest {
+        addWeek()
+        val unreadable = object : SettingsStore {
+            override suspend fun read(): Settings = throw IOException()
+
+            override suspend fun save(settings: Settings) = Unit
+        }
+        val device = DeviceCalendar(app, StandardTestDispatcher(testScheduler))
+        val data = WidgetSource(app, device, unreadable).load(clock)
+        // Nobody knows which calendars are hidden, so none of their events may appear.
+        assertTrue(data.isReadable)
+        assertTrue(data.events.isEmpty())
     }
 
     @Test

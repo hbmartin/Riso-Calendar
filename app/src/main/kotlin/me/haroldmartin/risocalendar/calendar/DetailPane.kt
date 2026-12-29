@@ -19,9 +19,9 @@ import me.haroldmartin.risocalendar.R
 import me.haroldmartin.risocalendar.data.Attendee
 import me.haroldmartin.risocalendar.data.EventDetail
 import me.haroldmartin.risocalendar.data.EventInstance
+import me.haroldmartin.risocalendar.data.Repeat
 import me.haroldmartin.risocalendar.data.Rsvp
-import me.haroldmartin.risocalendar.data.firstDay
-import me.haroldmartin.risocalendar.data.parseRepeat
+import me.haroldmartin.risocalendar.data.repeat
 import me.haroldmartin.risocalendar.editor.repeatLabel
 import me.haroldmartin.risocalendar.ui.CalendarMark
 import me.haroldmartin.risocalendar.ui.PagedColumn
@@ -91,9 +91,8 @@ private fun ColumnScope.Answer(rsvp: Rsvp, onAction: (CalendarAction) -> Unit) {
 
 @Composable
 private fun ColumnScope.Particulars(detail: EventDetail, board: Board) {
-    val zone = board.state.zone
-    val repeat = parseRepeat(detail.rule, detail.instance.firstDay(zone), zone)
-    if (detail.rule.isNotBlank()) Text(repeatLabel(repeat, board.formats))
+    val repeat = detail.repeat(board.state.zone)
+    if (repeat != Repeat.None) Text(repeatLabel(repeat, board.formats))
     detail.reminders.sorted().forEach { minutes ->
         Text(stringResource(R.string.reminder_line, reminderLabel(minutes)), style = RisoTheme.typography.supporting)
     }

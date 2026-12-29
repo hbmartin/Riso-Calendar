@@ -4,6 +4,7 @@ import me.haroldmartin.risocalendar.data.EditTarget
 import me.haroldmartin.risocalendar.data.EventDraft
 import me.haroldmartin.risocalendar.data.Repeat
 import me.haroldmartin.risocalendar.data.RepeatEnd
+import me.haroldmartin.risocalendar.data.schedule
 
 /**
  * An event being written. The original is the draft as the editor opened, so closing can tell whether anything
@@ -23,10 +24,17 @@ internal enum class Problem { EndsBeforeStart, RepeatEndsBeforeStart }
 /** Whether closing the editor would lose changes. */
 internal val EditorState.isDirty: Boolean get() = draft != original
 
-/** What stands in the way of saving [this] draft. */
-internal fun EventDraft.problems(): Set<Problem> = buildSet {
-    val isBackwards = if (isAllDay) end.toLocalDate() < start.toLocalDate() else end < start
+/**
+ * What stands in the way of saving this draft in place of [target]. Timed events are compared as they would be
+ * stored: a start in the hour a clock change skips moves later, and unchanged times stay what the calendar holds.
+ */
+internal fun EventDraft.problems(target: EditTarget? = null): Set<Problem> = buildSet {
+    val times = schedule(target)
+    val isBackwards = if (isAllDay) end.toLocalDate() < start.toLocalDate() else times.end < times.begin
     if (isBackwards) add(Problem.EndsBeforeStart)
     val ending = (repeat as? Repeat.Rule)?.run { recurrence.end as? RepeatEnd.Until }
     if (ending != null && ending.date < start.toLocalDate()) add(Problem.RepeatEndsBeforeStart)
 }
+
+/** What stands in the way of saving the draft being edited. */
+internal fun EditorState.problems(): Set<Problem> = draft.problems(target)

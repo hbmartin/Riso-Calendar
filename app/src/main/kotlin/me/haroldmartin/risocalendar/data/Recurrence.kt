@@ -57,11 +57,13 @@ private fun LocalDate.lastMomentUtc(zone: ZoneId) =
     atTime(LocalTime.MAX).atZone(zone).withZoneSameInstant(ZoneOffset.UTC)
 
 /**
- * Reads a recurrence rule of an event that first happens on [start].
+ * Reads a recurrence rule of an event that first happens at [start] in [zone]. All-day events are read in UTC,
+ * the way they are stored.
  *
- * @return [Repeat.None] for a blank rule, [Repeat.Rule] for one the editor can change, otherwise [Repeat.Raw].
+ * @return [Repeat.None] for a blank rule, [Repeat.Rule] for one the editor can change without changing which days
+ * it falls on, otherwise [Repeat.Raw].
  */
-internal fun parseRepeat(rule: String, start: LocalDate, zone: ZoneId): Repeat {
+internal fun parseRepeat(rule: String, start: LocalDateTime, zone: ZoneId): Repeat {
     val parts = rule.removePrefix("RRULE:")
         .split(';')
         .filter { it.contains('=') }
@@ -74,46 +76,71 @@ internal fun parseRepeat(rule: String, start: LocalDate, zone: ZoneId): Repeat {
     }
 }
 
-private fun Map<String, String>.toRecurrence(start: LocalDate, zone: ZoneId): Recurrence? {
+private fun Map<String, String>.toRecurrence(start: LocalDateTime, zone: ZoneId): Recurrence? {
     val frequency = Frequency.entries.find { it.name.equals(this[FREQ], ignoreCase = true) }
     val interval = this[INTERVAL]?.let { it.toIntOrNull() ?: 0 } ?: 1
     val codes = this[BY_DAY].orEmpty().split(',').filter { it.isNotBlank() }
     val days = codes.mapNotNull { code -> DAY_CODES.entries.find { it.value == code.uppercase() }?.key }
-    val end = repeatEnd(zone)
+    val end = repeatEnd(start, zone)
     val hasValidDays = days.size == codes.size && (days.isEmpty() || frequency == Frequency.Weekly)
-    val isSupported = interval >= 1 && hasValidDays && matchesStart(start)
-    return if (frequency != null && end != null && isSupported) {
-        Recurrence(frequency = frequency, interval = interval, days = days.toSet(), end = end)
-    } else {
-        null
-    }
+    val draft = frequency?.let { Recurrence(frequency = it, interval = interval, days = days.toSet()) }
+    val isSupported = interval >= 1 && hasValidDays && draft != null && isPlain(draft, start.toLocalDate())
+    return if (end != null && isSupported) draft.copy(end = end) else null
 }
 
-// Day-of-month and month parts are redundant when they repeat what the first event already says.
-private fun Map<String, String>.matchesStart(start: LocalDate): Boolean {
+// The rule says nothing the editor's fields would lose.
+private fun Map<String, String>.isPlain(recurrence: Recurrence, start: LocalDate): Boolean {
     val extras = keys - SIMPLE_PARTS
-    val isSameDay = this[BY_MONTH_DAY]?.let { it == start.dayOfMonth.toString() } ?: true
-    val isSameMonth = this[BY_MONTH]?.let { it == start.monthValue.toString() } ?: true
-    return extras.all { it == BY_MONTH_DAY || it == BY_MONTH } && isSameDay && isSameMonth
+    val isSameDay = this[BY_MONTH_DAY] == start.dayOfMonth.toString()
+    val isSameMonth = this[BY_MONTH] == start.monthValue.toString()
+    // A day of the month or a month only repeats the first event's date in these cases. Anywhere else it limits
+    // the series, as in "daily, but only in December".
+    val isDateRepeated = when (recurrence.frequency) {
+        Frequency.Monthly -> extras == setOf(BY_MONTH_DAY) && isSameDay
+        Frequency.Yearly -> isSameMonth && (extras == setOf(BY_MONTH) || (extras.size == 2 && isSameDay))
+        Frequency.Daily, Frequency.Weekly -> false
+    }
+    val isKnown = extras.all { it == BY_MONTH_DAY || it == BY_MONTH }
+    return isKnown && (extras.isEmpty() || isDateRepeated) && isWeekStartIdle(recurrence, start)
 }
 
-private fun Map<String, String>.repeatEnd(zone: ZoneId): RepeatEnd? {
+// The week's first day decides which weeks count once a series skips weeks and has days besides its first one.
+private fun Map<String, String>.isWeekStartIdle(recurrence: Recurrence, start: LocalDate): Boolean {
+    val weekStart = this[WEEK_START]?.uppercase()
+    val isSkippingWeeks = recurrence.frequency == Frequency.Weekly && recurrence.interval > 1
+    val hasOtherDays = recurrence.days.any { it != start.dayOfWeek }
+    return weekStart == null || weekStart == DAY_CODES[DayOfWeek.MONDAY] || !(isSkippingWeeks && hasOtherDays)
+}
+
+private fun Map<String, String>.repeatEnd(start: LocalDateTime, zone: ZoneId): RepeatEnd? {
     val until = this[UNTIL]
     val count = this[COUNT]
     return when {
-        until != null -> parseUntil(until, zone)?.let(RepeatEnd::Until)
+        until != null -> parseUntil(until, start, zone)?.let(RepeatEnd::Until)
         count != null -> count.toIntOrNull()?.takeIf { it > 0 }?.let(RepeatEnd::Count)
         else -> RepeatEnd.Never
     }
 }
 
-private fun parseUntil(text: String, zone: ZoneId): LocalDate? = try {
+// The last day the series happens on. A cutoff earlier in the day than the event starts leaves that day out.
+private fun parseUntil(text: String, start: LocalDateTime, zone: ZoneId): LocalDate? = try {
     if (text.length == DATE_LENGTH) {
         LocalDate.parse(text, DateTimeFormatter.BASIC_ISO_DATE)
     } else {
-        val moment = LocalDateTime.parse(text, UNTIL_FORMAT).atOffset(ZoneOffset.UTC)
-        moment.atZoneSameInstant(zone).toLocalDate()
+        val cutoff = LocalDateTime.parse(text, UNTIL_FORMAT).atOffset(ZoneOffset.UTC).atZoneSameInstant(zone)
+        val isBeforeStart = cutoff.toLocalTime() < start.toLocalTime()
+        cutoff.toLocalDate().minusDays(if (isBeforeStart) 1 else 0)
     }
 } catch (_: DateTimeParseException) {
     null
+}
+
+/**
+ * How this event repeats, read where its times are: [zone] for a timed event and UTC for an all-day one. A series
+ * that lists its dates instead of following a rule is kept as it is.
+ */
+internal fun EventDetail.repeat(zone: ZoneId): Repeat = if (rule.isBlank() && instance.isRecurring) {
+    Repeat.Raw(rule)
+} else {
+    parseRepeat(rule, instance.startAt(zone), if (instance.isAllDay) ZoneOffset.UTC else zone)
 }

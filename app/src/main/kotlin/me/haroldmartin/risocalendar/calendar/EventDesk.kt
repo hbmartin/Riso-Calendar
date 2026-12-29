@@ -5,6 +5,7 @@ import me.haroldmartin.risocalendar.data.EditScope
 import me.haroldmartin.risocalendar.data.EditTarget
 import me.haroldmartin.risocalendar.data.EventInstance
 import me.haroldmartin.risocalendar.data.Rsvp
+import me.haroldmartin.risocalendar.data.isSameOccurrence
 import me.haroldmartin.risocalendar.editor.EditorState
 import me.haroldmartin.risocalendar.editor.forNewEvents
 import me.haroldmartin.risocalendar.editor.isDirty
@@ -77,7 +78,8 @@ internal class EventDesk(private val current: MutableStateFlow<CalendarState>, p
         when (prompt) {
             Prompt.EditScope -> edit(scope)
             is Prompt.Delete -> delete(scope)
-            Prompt.Discard -> current.update { it.copy(editor = null) }
+            // An event that is being stored can no longer be thrown away.
+            Prompt.Discard -> current.update { it.copy(editor = it.editor?.takeIf { open -> open.isSaving }) }
             null -> Unit
         }
     }
@@ -85,10 +87,11 @@ internal class EventDesk(private val current: MutableStateFlow<CalendarState>, p
     private fun edit(scope: EditScope) {
         val state = current.value
         val detail = state.detail
-        if (detail != null) {
-            val target = EditTarget(detail, scope)
+        if (detail != null && state.editor?.isSaving != true) {
             val owner = state.calendars.find { it.id == detail.instance.calendarId }?.ownerAccount.orEmpty()
-            current.update { it.copy(editor = EditorState(draft = target.toDraft(state, owner), target = target)) }
+            val draft = detail.toDraft(scope, state, owner)
+            val target = EditTarget(detail = detail, scope = scope, opened = draft)
+            current.update { it.copy(editor = EditorState(draft = draft, target = target)) }
             suggest()
         }
     }
@@ -107,7 +110,12 @@ internal class EventDesk(private val current: MutableStateFlow<CalendarState>, p
             links.scope.launch {
                 val isDone = repository.delete(instance, scope)
                 current.update { state ->
-                    if (isDone) state.copy(selected = null, detail = null) else state.copy(notice = Notice.DeleteFailed)
+                    when {
+                        !isDone -> state.copy(notice = Notice.DeleteFailed)
+                        // Another event may have been opened while this one was being deleted.
+                        state.selected?.isSameOccurrence(instance) == true -> state.copy(selected = null, detail = null)
+                        else -> state
+                    }
                 }
                 links.onReload()
             }
@@ -126,30 +134,39 @@ internal class EventDesk(private val current: MutableStateFlow<CalendarState>, p
 
     fun write(action: Write) {
         val editor = current.value.editor
-        when (action) {
-            is Write.New -> {
-                val state = current.value
-                val settings = links.settings()
-                val draft = state.calendars.forNewEvents(settings.events)?.let { calendar ->
-                    state.newDraft(calendar, settings, action.start)
+        // Nothing changes, closes or replaces an event while it is being stored, so no edit is lost to the save.
+        if (editor?.isSaving != true) {
+            when (action) {
+                is Write.New -> {
+                    open(action)
                 }
-                val notice = Notice.NoCalendar.takeIf { draft == null }
-                current.update { it.copy(editor = draft?.let(::EditorState), notice = notice) }
-                suggest()
-            }
-            is Write.Change -> {
-                current.update { it.copy(editor = editor?.copy(draft = action.edit(editor.draft))) }
-            }
-            Write.Save -> {
-                if (editor != null && !editor.isSaving && editor.draft.problems().isEmpty()) save(editor)
-            }
-            is Write.Close -> {
-                val isAsking = editor?.isDirty == true && !action.isForced
-                current.update { state ->
-                    if (isAsking) state.copy(prompt = Prompt.Discard) else state.copy(editor = null, prompt = null)
+                is Write.Change -> {
+                    current.update { state ->
+                        state.copy(editor = state.editor?.let { it.copy(draft = action.edit(it.draft)) })
+                    }
+                }
+                Write.Save -> {
+                    if (editor != null && editor.problems().isEmpty()) save(editor)
+                }
+                is Write.Close -> {
+                    val isAsking = editor?.isDirty == true && !action.isForced
+                    current.update { state ->
+                        if (isAsking) state.copy(prompt = Prompt.Discard) else state.copy(editor = null, prompt = null)
+                    }
                 }
             }
         }
+    }
+
+    private fun open(action: Write.New) {
+        val state = current.value
+        val settings = links.settings()
+        val draft = state.calendars.forNewEvents(settings.events)?.let { calendar ->
+            state.newDraft(calendar, settings, action.start)
+        }
+        val notice = Notice.NoCalendar.takeIf { draft == null }
+        current.update { it.copy(editor = draft?.let(::EditorState), notice = notice) }
+        suggest()
     }
 
     private fun save(editor: EditorState) {
@@ -157,7 +174,15 @@ internal class EventDesk(private val current: MutableStateFlow<CalendarState>, p
         links.scope.launch {
             val isDone = repository.save(editor.draft, editor.target)
             current.update { state ->
-                if (isDone) state.copy(editor = null) else state.copy(editor = editor, notice = Notice.SaveFailed)
+                // Only the editor that was sent is closed or handed back.
+                val sent = state.editor?.takeIf { open ->
+                    open.isSaving && open.draft == editor.draft && open.target == editor.target
+                }
+                when {
+                    sent == null -> if (isDone) state else state.copy(notice = Notice.SaveFailed)
+                    isDone -> state.copy(editor = null)
+                    else -> state.copy(editor = sent.copy(isSaving = false), notice = Notice.SaveFailed)
+                }
             }
             links.onReload()
         }

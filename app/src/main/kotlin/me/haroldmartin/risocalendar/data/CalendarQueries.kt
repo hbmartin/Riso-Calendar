@@ -34,6 +34,7 @@ private val INSTANCE_COLUMNS = listOf(
     Instances.ALL_DAY,
     Instances.SELF_ATTENDEE_STATUS,
     Instances.RRULE,
+    Instances.RDATE,
     Instances.ORGANIZER,
     Instances.STATUS,
 )
@@ -98,7 +99,10 @@ internal fun ContentResolver.queryInstances(range: TimeRange, search: String): L
     val span = base.buildUpon().appendPath(range.begin.toString()).appendPath(range.end.toString())
     val uri = if (search.isBlank()) span.build() else span.appendPath(search.trim()).build()
     val order = "${Instances.BEGIN}, ${Instances.TITLE}"
-    return rows(Query(uri = uri, columns = INSTANCE_COLUMNS, order = order)) { row -> row.toInstance() }
+    // The storage also returns what merely borders the span: an event that ends as it begins, or begins as it ends.
+    return rows(Query(uri = uri, columns = INSTANCE_COLUMNS, order = order)) { row ->
+        row.toInstance()?.takeIf { it.begin < range.end && (it.end > range.begin || it.begin == range.begin) }
+    }
 }
 
 private fun Cursor.toInstance(): EventInstance? = EventInstance(
@@ -110,7 +114,8 @@ private fun Cursor.toInstance(): EventInstance? = EventInstance(
     end = long(Instances.END),
     isAllDay = flag(Instances.ALL_DAY),
     rsvp = int(Instances.SELF_ATTENDEE_STATUS).toRsvp(),
-    isRecurring = text(Instances.RRULE).isNotBlank(),
+    // A series may list its dates instead of following a rule.
+    isRecurring = text(Instances.RRULE).isNotBlank() || text(Instances.RDATE).isNotBlank(),
     organizer = text(Instances.ORGANIZER),
 ).takeIf { int(Instances.STATUS) != Instances.STATUS_CANCELED }
 
@@ -143,7 +148,8 @@ private fun Cursor.toDetail(base: EventDetail): EventDetail {
     val owner = text(Events.OWNER_ACCOUNT)
     val organizer = text(Events.ORGANIZER)
     val isOrganizer = organizer.isBlank() || organizer.equals(owner, ignoreCase = true)
-    val isWritable = int(Events.CALENDAR_ACCESS_LEVEL) >= Calendars.CAL_ACCESS_CONTRIBUTOR
+    val access = int(Events.CALENDAR_ACCESS_LEVEL)
+    val isWritable = access >= Calendars.CAL_ACCESS_CONTRIBUTOR
     val isInvited = base.attendees.size > 1 && base.attendees.any { it.email.equals(owner, ignoreCase = true) }
     val permissions = GuestPermissions(
         isModifyAllowed = flag(Events.GUESTS_CAN_MODIFY),
@@ -159,7 +165,8 @@ private fun Cursor.toDetail(base: EventDetail): EventDetail {
         visibility = visibilityOf(int(Events.ACCESS_LEVEL)),
         permissions = permissions,
         isEditable = isWritable && (isOrganizer || permissions.isModifyAllowed),
-        isAnswerable = isWritable && isInvited,
+        // Some calendars let their owner answer invitations without letting them change events.
+        isAnswerable = access >= Calendars.CAL_ACCESS_RESPOND && isInvited,
     )
 }
 

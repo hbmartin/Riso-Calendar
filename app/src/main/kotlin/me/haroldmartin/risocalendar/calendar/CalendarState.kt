@@ -34,8 +34,9 @@ internal data class SearchState(val query: String = "", val results: List<EventI
 
 /**
  * Everything the calendar screen shows. The anchor is the day the calendar view is turned to, the selected day is
- * the one the agenda starts from, and a null mode means the view chosen in the settings. Events, agenda and
- * invites are unfiltered; the screen hides what the settings ask it to.
+ * the one the agenda starts from, and a null mode means the view chosen in the settings. The events are
+ * unfiltered and the screen hides what the settings ask it to. The agenda and the invites already leave that out,
+ * so their length limit counts only what is shown.
  */
 internal data class CalendarState(
     val today: LocalDate,

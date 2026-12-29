@@ -1,6 +1,7 @@
 package me.haroldmartin.risocalendar.ui
 
 import android.content.Context
+import android.provider.CalendarContract.Reminders
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -49,11 +50,15 @@ internal fun spanLabel(minutes: Int): String = when {
     }
 }
 
-/** When a reminder fires relative to the event's start. A null [minutes] means no reminder. */
+/**
+ * When a reminder fires relative to the event's start. A null [minutes] means no reminder. A calendar can also ask
+ * for its own default time, which the app cannot read.
+ */
 @Composable
 @ReadOnlyComposable
 internal fun reminderLabel(minutes: Int?): String = when (minutes) {
     null -> stringResource(R.string.none)
     0 -> stringResource(R.string.at_start)
+    Reminders.MINUTES_DEFAULT -> stringResource(R.string.reminder_calendar_default)
     else -> stringResource(R.string.before, spanLabel(minutes))
 }

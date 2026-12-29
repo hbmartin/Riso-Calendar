@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -37,8 +39,9 @@ private fun SavedStateHandle.restore(clock: Clock): CalendarState {
 }
 
 /**
- * Owns the calendar screen's state. It reloads whenever the view moves or the device reports a change to its
- * calendars, and never on a timer. The clock is asked afresh each time so a new time zone takes effect on resume.
+ * Owns the calendar screen's state. It reloads when the view moves, when the settings change and when the device
+ * reports a change to its calendars, and never on a timer. The clock is asked afresh each time so a new time zone
+ * takes effect on resume.
  */
 internal class CalendarModel(
     private val repository: CalendarRepository,
@@ -50,6 +53,7 @@ internal class CalendarModel(
     val state = current.asStateFlow()
     private val loads = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val queries = MutableStateFlow("")
+    private val requests = MutableStateFlow<LaunchRequest?>(null)
     private val desk = EventDesk(
         current = current,
         links = DeskLinks(repository, viewModelScope, settings) { loads.tryEmit(Unit) },
@@ -65,14 +69,8 @@ internal class CalendarModel(
                 }
             }
         }
-        viewModelScope.launch {
-            queries.collectLatest { query ->
-                val range = current.value.searchRange()
-                val found = if (query.isBlank()) emptyList() else repository.instances(range, query.trim())
-                val zone = current.value.zone
-                current.update { it.copy(search = it.search?.copy(results = found.inOrder(zone).take(LIST_LIMIT))) }
-            }
-        }
+        viewModelScope.launch { queries.collectLatest { search(it) } }
+        viewModelScope.launch { requests.filterNotNull().collectLatest { answer(it) } }
     }
 
     private fun mode(): ViewMode = current.value.mode ?: settings().view.defaultView
@@ -99,6 +97,13 @@ internal class CalendarModel(
                 device(action)
             }
         }
+        // Only these can change what the calendar has to read. Typing in the editor or the search box cannot,
+        // and a save, a delete or an answer reloads once it is stored.
+        if (action is Nav || action is Device || action is Pick.Open) loads.tryEmit(Unit)
+    }
+
+    /** Reads the calendar again under settings that were just read or changed. */
+    fun onSettingsChanged() {
         loads.tryEmit(Unit)
     }
 
@@ -113,8 +118,22 @@ internal class CalendarModel(
                 invites = repository.instances(inviteRange(now)),
                 now = now,
             )
-            current.update { it.with(loaded) }
+            val shown = settings()
+            current.update { it.with(loaded, shown) }
             current.value.selected?.let { desk.showDetail(it) }
+            // What a search found may have changed too.
+            current.value.search?.let { search(it.query) }
+        }
+    }
+
+    private suspend fun search(query: String) {
+        val before = current.value
+        val found = if (query.isBlank()) emptyList() else repository.instances(before.searchRange(), query.trim())
+        val results = found.inOrder(before.zone).take(LIST_LIMIT)
+        current.update { state ->
+            // A search that finishes late must not replace the results for what was typed since.
+            val open = state.search?.takeIf { it.query == query }
+            if (open == null) state else state.copy(search = open.copy(results = results))
         }
     }
 
@@ -140,12 +159,20 @@ internal class CalendarModel(
                 viewModelScope.launch { repository.sync() }
             }
             is Device.Launch -> {
-                launch(action.request)
+                requests.value = action.request
             }
         }
     }
 
-    private fun launch(request: LaunchRequest) {
+    // A widget or a reminder can ask for something before the calendars are read. The request waits for them,
+    // because a new event needs a calendar to go in. Without access there is nothing to show, and it is dropped.
+    private suspend fun answer(request: LaunchRequest) {
+        val ready = current.first { it.access == Access.Denied || (it.access == Access.Granted && it.isLoaded) }
+        requests.compareAndSet(request, null)
+        if (ready.access == Access.Granted) launch(request)
+    }
+
+    private suspend fun launch(request: LaunchRequest) {
         when (request) {
             is LaunchRequest.Day -> {
                 onAction(Nav.Day(request.date))
@@ -154,11 +181,9 @@ internal class CalendarModel(
                 onAction(Write.New())
             }
             is LaunchRequest.Event -> {
-                viewModelScope.launch {
-                    val found = repository.instances(TimeRange(request.begin, request.end + 1))
-                    val match = found.find { it.eventId == request.eventId && it.begin == request.begin }
-                    match?.let { onAction(Pick.Open(it)) }
-                }
+                val found = repository.instances(TimeRange(request.begin, request.end + 1))
+                val match = found.find { it.eventId == request.eventId && it.begin == request.begin }
+                match?.let { onAction(Pick.Open(it)) }
             }
         }
     }

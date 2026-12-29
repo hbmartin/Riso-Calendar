@@ -47,6 +47,10 @@ internal fun EventPane(form: EditorForm, hasMore: Boolean, modifier: Modifier = 
                 value = repeatLabel(draft.repeat, form.board.formats),
                 onClick = { form.onPage(EditorPage.Repeat) },
             )
+            // Said here too, because this is where Save is and the repeat has a page of its own.
+            if (Problem.RepeatEndsBeforeStart in form.editor.problems()) {
+                ProblemText(R.string.problem_repeat_ends_first)
+            }
         }
         DraftField(
             initial = draft.location,
@@ -98,7 +102,7 @@ private fun ColumnScope.WhenRows(form: EditorForm) {
         form = form,
         pages = EditorPage.EndDate to EditorPage.EndTime,
     )
-    if (Problem.EndsBeforeStart in draft.problems()) ProblemText(R.string.problem_ends_first)
+    if (Problem.EndsBeforeStart in form.editor.problems()) ProblemText(R.string.problem_ends_first)
     if (!draft.isAllDay) {
         FieldRow(
             label = stringResource(R.string.time_zone),

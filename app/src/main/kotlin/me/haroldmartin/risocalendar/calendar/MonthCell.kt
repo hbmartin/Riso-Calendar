@@ -120,7 +120,11 @@ private fun MarkRow(events: List<EventInstance>, board: Board, modifier: Modifie
         horizontalArrangement = Arrangement.spacedBy(CELL_PADDING),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        events.take(MAX_MARKS).forEach { event ->
+        // The open event keeps its mark on a day with more events than there is room for.
+        val first = events.take(MAX_MARKS)
+        val open = events.find(board::isOpen)?.takeIf { it !in first }
+        val marks = if (open == null) first else first.dropLast(1) + open
+        marks.forEach { event ->
             CalendarMark(board.look(event), if (board.isOpen(event)) frame else Modifier, size = MARK_SIZE)
         }
     }

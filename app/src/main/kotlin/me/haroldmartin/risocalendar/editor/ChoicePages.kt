@@ -40,11 +40,18 @@ internal fun CalendarPage(form: EditorForm, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * The lead times to offer: the usual ones, those the event had when the editor [opened] and those [chosen] since.
+ * A lead time set elsewhere stays listed after it is switched off, so it can be switched back on.
+ */
+internal fun reminderChoices(opened: List<Int>, chosen: List<Int>): List<Int> =
+    (REMINDER_CHOICES.filterNotNull() + opened + chosen).distinct().sorted()
+
 /** The usual lead times, each on or off. A reminder set elsewhere with another lead time is listed too. */
 @Composable
 internal fun RemindersPage(form: EditorForm, modifier: Modifier = Modifier) {
     val set = form.editor.draft.reminders
-    val choices = (REMINDER_CHOICES.filterNotNull() + set).distinct().sorted()
+    val choices = reminderChoices(opened = form.editor.original.reminders, chosen = set)
     PagedColumn(paging = form.paging, modifier = modifier) {
         choices.forEach { minutes ->
             RisoCheckboxRow(

@@ -47,6 +47,10 @@ internal fun EventPane(form: EditorForm, hasMore: Boolean, modifier: Modifier = 
                 value = repeatLabel(draft.repeat, form.board.formats),
                 onClick = { form.onPage(EditorPage.Repeat) },
             )
+            // Said here too, because this is where Save is and the repeat has a page of its own.
+            if (Problem.RepeatEndsBeforeStart in form.editor.problems()) {
+                ProblemText(R.string.problem_repeat_ends_first)
+            }
         }
         DraftField(
             initial = draft.location,

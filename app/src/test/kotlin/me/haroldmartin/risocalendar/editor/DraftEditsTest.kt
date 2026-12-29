@@ -124,4 +124,22 @@ class DraftEditsTest {
         assertEquals(EditorPage.Repeat, EditorPage.RepeatUntil.parent())
         (EditorPage.entries - EditorPage.RepeatUntil).forEach { assertEquals(EditorPage.Form, it.parent()) }
     }
+
+    @Test
+    fun aReminderSetElsewhereStaysOnOfferAfterItIsSwitchedOff() {
+        val opened = listOf(45)
+        assertTrue(45 in reminderChoices(opened, chosen = opened))
+        val switchedOff = reminderChoices(opened, chosen = emptyList())
+        assertTrue(45 in switchedOff)
+        assertEquals(switchedOff.sorted().distinct(), switchedOff)
+        assertFalse(45 in reminderChoices(opened = emptyList(), chosen = emptyList()))
+    }
+
+    @Test
+    fun guestsAlreadyInvitedAreNotSuggestedWhateverTheirCapitals() {
+        val known = listOf("Ada@Example.com", "adam@example.com", "grace@example.com")
+        assertEquals(listOf("adam@example.com"), suggestGuests("ada", known, invited = listOf("ada@example.com")))
+        assertEquals(listOf("Ada@Example.com", "adam@example.com"), suggestGuests("ADA", known, invited = emptyList()))
+        assertTrue(suggestGuests("", known, invited = emptyList()).isEmpty())
+    }
 }

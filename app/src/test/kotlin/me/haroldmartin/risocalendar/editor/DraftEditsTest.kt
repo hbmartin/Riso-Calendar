@@ -90,12 +90,44 @@ class DraftEditsTest {
     }
 
     @Test
+    fun movingTheDateBackBringsTheChosenWeekdaysBack() {
+        val monday = draft.startingOn(LocalDate.of(2026, 12, 28)).repeating(Frequency.Weekly)
+            .onWeekdays(setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY))
+        val thursday = monday.startingOn(LocalDate.of(2026, 12, 31))
+        assertEquals(setOf(DayOfWeek.THURSDAY, DayOfWeek.MONDAY), thursday.recurrence?.days)
+        assertEquals(monday, thursday.startingOn(LocalDate.of(2026, 12, 28)))
+        // Going through another day first ends the same way.
+        val wednesday = monday.startingOn(LocalDate.of(2026, 12, 30))
+        assertEquals(thursday, wednesday.startingOn(LocalDate.of(2026, 12, 31)))
+        // Days chosen since then are the ones that count, and a daily event has none.
+        val chosen = thursday.onWeekdays(setOf(DayOfWeek.THURSDAY, DayOfWeek.FRIDAY))
+        val back = chosen.startingOn(LocalDate.of(2026, 12, 28))
+        assertEquals(setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY), back.recurrence?.days)
+        val daily = thursday.repeating(Frequency.Daily).startingOn(LocalDate.of(2026, 12, 28))
+        assertEquals(Repeat.Rule(Recurrence(Frequency.Daily)), daily.repeat)
+    }
+
+    @Test
+    fun aStartOutsideTheChosenWeekdaysLeavesThemAloneUntilItIsOnOne() {
+        val saturday = draft.startingOn(LocalDate.of(2027, 1, 2)).repeating(Frequency.Weekly).onWeekdays(WORK_DAYS)
+        assertEquals(WORK_DAYS, saturday.startingOn(LocalDate.of(2027, 1, 3)).recurrence?.days)
+        val monday = saturday.startingOn(LocalDate.of(2027, 1, 4))
+        assertEquals(WORK_DAYS, monday.recurrence?.days)
+        // From here on the event is one of the series, so the day it moves to has to be one too.
+        val sunday = monday.startingOn(LocalDate.of(2027, 1, 3))
+        val sundayToThursday = WORK_DAYS - DayOfWeek.FRIDAY + DayOfWeek.SUNDAY
+        assertEquals(sundayToThursday, sunday.recurrence?.days)
+        assertEquals(WORK_DAYS, sunday.startingOn(LocalDate.of(2027, 1, 4)).recurrence?.days)
+        assertEquals(saturday, sunday.startingOn(LocalDate.of(2027, 1, 2)))
+    }
+
+    @Test
     fun aSeriesIsJudgedByItsTimesOnTheClock() {
-        // 02:30 is skipped on this one day, which says nothing about the other days of the series.
-        val gap = LocalDateTime.of(2026, 3, 8, 2, 30)
-        val skipped = draft.copy(start = gap, end = gap.plusMinutes(30), zone = ZoneId.of("America/New_York"))
-        assertEquals(setOf(Problem.EndsBeforeStart), skipped.problems())
-        assertTrue(skipped.repeating(Frequency.Daily).problems().isEmpty())
+        // 01:15 comes after 01:30 on this one day, when the hour happens twice, and on no other day of the series.
+        val first = LocalDateTime.of(2026, 11, 1, 1, 30)
+        val through = draft.copy(start = first, end = first.minusMinutes(15), zone = ZoneId.of("America/New_York"))
+        assertTrue(through.problems().isEmpty())
+        assertEquals(setOf(Problem.EndsBeforeStart), through.repeating(Frequency.Daily).problems())
     }
 
     @Test

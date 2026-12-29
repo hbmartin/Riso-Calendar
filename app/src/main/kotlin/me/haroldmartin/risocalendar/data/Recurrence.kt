@@ -41,22 +41,6 @@ internal val WORK_DAYS: Set<DayOfWeek> = setOf(
     DayOfWeek.FRIDAY,
 )
 
-/** The first day from [date] on that this recurrence can fall on, given the weekdays it names. */
-internal fun Recurrence.firstDayFrom(date: LocalDate): LocalDate = if (frequency == Frequency.Weekly) {
-    generateSequence(date) { it.plusDays(1) }.take(DAYS_IN_WEEK).find { it.dayOfWeek in days } ?: date
-} else {
-    date
-}
-
-/**
- * Follows an event moved from the weekday [from] to the weekday [to]. Every weekday moves along by as much, unless the
- * event already happens on the new one.
- */
-internal fun Recurrence.moved(from: DayOfWeek, to: DayOfWeek): Recurrence {
-    val shift = (to.value - from.value).toLong()
-    return if (days.isEmpty() || to in days) this else copy(days = days.map { it.plus(shift) }.toSet())
-}
-
 /** Formats this recurrence as an RFC 5545 rule for an event whose times are in [zone]. */
 internal fun Recurrence.toRule(zone: ZoneId): String = buildList {
     add("$FREQ=${frequency.name.uppercase()}")

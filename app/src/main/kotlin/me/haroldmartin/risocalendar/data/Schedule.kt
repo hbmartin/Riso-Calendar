@@ -3,7 +3,6 @@ package me.haroldmartin.risocalendar.data
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.ZoneId
-import java.time.temporal.ChronoUnit
 
 // All-day events are stored as whole UTC days so they stay on the same date in every time zone. The calendar storage
 // asks for the zone by this name, where a fixed offset of zero would be called "Z".
@@ -44,13 +43,15 @@ internal fun EventDraft.schedule(target: EditTarget? = null): Schedule {
     return if (times.end < times.begin) times.copy(end = secondEndMillis()) else times
 }
 
-// [fresh], with what the user left as it was in [opened] taken from [stored] instead.
+// [fresh], with what the user left as it was in [opened] taken from [stored] instead. A series shows the end its usual
+// length gives, which is not the end of an occurrence the clocks change during.
 private fun EventDraft.kept(fresh: Schedule, stored: EventDetail, opened: EventDraft): Schedule {
     val isStartKept = opened.start == start
     val isRuleKept = isStartKept && repeat is Repeat.Rule && opened.repeat == repeat && stored.rule.isNotBlank()
+    val isEndKept = isStartKept && opened.end == end && (isAllDay || stored.instance.endAt(zone) == end)
     return Schedule(
         begin = if (isStartKept) stored.instance.begin else beginMillisPreferring(stored.instance.begin),
-        end = if (isStartKept && opened.end == end) stored.instance.end else fresh.end,
+        end = if (isEndKept) stored.instance.end else fresh.end,
         rule = if (isRuleKept) stored.rule else fresh.rule,
     )
 }
@@ -85,17 +86,3 @@ internal fun EventDraft.isStartKept(detail: EventDetail, begin: Long): Boolean =
     begin == detail.instance.begin &&
         isAllDay == detail.instance.isAllDay &&
         storedZone() == detail.storedZone(zone)
-
-/** Where the series in [detail] starts once this draft, stored to begin at [begin], replaces one of its occurrences. */
-internal fun EventDraft.seriesStart(detail: EventDetail, begin: Long): Long =
-    if (isStartKept(detail, begin)) detail.seriesStart else movedSeriesStart(detail)
-
-// Every occurrence moves by as many days as the edited one and takes its time of day. Counting milliseconds instead
-// would shift the series by an hour whenever the clocks changed between its first occurrence and the edited one.
-private fun EventDraft.movedSeriesStart(detail: EventDetail): Long {
-    val own = detail.storedZone(zone)
-    val days = ChronoUnit.DAYS.between(detail.instance.firstDay(own), start.toLocalDate())
-    val moved = Instant.ofEpochMilli(detail.seriesStart).atZone(own).toLocalDate().plusDays(days)
-    val first = (repeat as? Repeat.Rule)?.run { recurrence.firstDayFrom(moved) } ?: moved
-    return copy(start = first.atTime(start.toLocalTime())).beginMillis()
-}

@@ -54,3 +54,21 @@ internal fun EventDraft.happening(times: Int): EventDraft = editingRepeat { it.c
 
 /** Repeats a weekly event on [days]. */
 internal fun EventDraft.onWeekdays(days: Set<DayOfWeek>): EventDraft = editingRepeat { it.copy(days = days) }
+
+/** Repeats every [frequency], keeping the interval and the end already chosen. Null stops the repeat. */
+internal fun EventDraft.repeating(frequency: Frequency?): EventDraft {
+    val current = recurrence ?: Recurrence(Frequency.Weekly)
+    val days = if (frequency == Frequency.Weekly) current.days else emptySet()
+    val rule = frequency?.let { Repeat.Rule(current.copy(frequency = it, days = days)) }
+    return withRepeat(rule ?: Repeat.None)
+}
+
+/** Applies [edit] to the repeat rule, when there is one. */
+internal fun EventDraft.editingRepeat(edit: (Recurrence) -> Recurrence): EventDraft =
+    recurrence?.let { withRepeat(Repeat.Rule(edit(it))) } ?: this
+
+// Once the weekdays change, the ones chosen before no longer count.
+private fun EventDraft.withRepeat(repeat: Repeat): EventDraft {
+    val changed = copy(repeat = repeat)
+    return if (changed.recurrence?.days == recurrence?.days) changed else changed.copy(chosenDays = null)
+}

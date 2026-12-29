@@ -158,6 +158,7 @@
     <string name="ends">Ends</string>
     <string name="time">Time</string>
     <string name="problem_ends_first">The event ends before it starts.</string>
+    <string name="problem_start_skipped">The clocks skip this time on the first day of the series. Choose another time or day.</string>
     <string name="problem_repeat_ends_first">The series ends before the first event.</string>
     <string name="busy">Busy</string>
     <string name="free">Free</string>

@@ -32,9 +32,15 @@ private val EMAIL = Regex("""[^@\s]+@[^@\s]+\.[^@\s]+""")
 internal fun EventDraft.startingAt(moment: LocalDateTime, target: EditTarget? = null): EventDraft {
     val onClock = Duration.between(start, end)
     val times = schedule(target)
-    val isStoredLength = onClock.isNegative && !isAllDay && times.rule == null
-    val length = if (isStoredLength) Duration.ofMillis(times.end - times.begin) else onClock
-    return copy(start = moment, end = moment.plus(if (length.isNegative) Duration.ZERO else length))
+    val newEnd = if (onClock.isNegative && !isAllDay && times.rule == null) {
+        // Time that passes is added to the moment itself. Added to the clock time, it would count the repeated
+        // hour twice or not at all.
+        val passing = Duration.ofMillis(maxOf(times.end - times.begin, 0))
+        moment.atZone(zone).plus(passing).toLocalDateTime()
+    } else {
+        moment.plus(if (onClock.isNegative) Duration.ZERO else onClock)
+    }
+    return copy(start = moment, end = newEnd)
 }
 
 /** Moves the event to start on [date], at the same time of day. The weekdays it repeats on move with it. */

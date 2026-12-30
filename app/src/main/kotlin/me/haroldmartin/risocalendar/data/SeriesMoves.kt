@@ -17,30 +17,55 @@ private fun LocalDate.steppedBack(months: Long, step: Long): LocalDate {
     return days.firstOrNull { it.dayOfMonth == dayOfMonth } ?: this
 }
 
-// The first day from [date] on that is one of the weekdays and in a week the series happens in when it does on [to].
-// Weeks count from Monday, which is what a rule without a week start means.
+// The first day in [date, to] that is one of the weekdays and in a week the series happens in when it does on [to],
+// or [to] when none falls in that span. Weeks count from Monday, which is what a rule without a week start means.
 private fun Recurrence.firstDayInStep(date: LocalDate, to: LocalDate): LocalDate {
     val monday = to.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     val step = interval.toLong()
-    return days.minOfOrNull { day ->
-        val near = monday.with(TemporalAdjusters.nextOrSame(day))
-        near.minusWeeks(step * Math.floorDiv(ChronoUnit.DAYS.between(date, near), step * DAYS_IN_WEEK))
-    } ?: date
+    val weekdays = days.ifEmpty { setOf(to.dayOfWeek) }
+    return weekdays
+        .mapNotNull { day ->
+            val near = monday.with(TemporalAdjusters.nextOrSame(day))
+            val span = ChronoUnit.DAYS.between(date, near)
+            val candidate = if (span >= 0) near.minusWeeks(step * (span / (step * DAYS_IN_WEEK))) else null
+            candidate?.takeIf { !it.isAfter(to) }
+        }
+        .minOrNull()
+        ?: to
 }
+
+// Whole months between [first] and [from]. Uses calendar-month distance only when [from] sits on a shorter month's
+// last day than [first] did (as when Jan 31 clamped to Feb 28), so a one-day Daily-to-Monthly span stays zero months.
+private fun monthsBetween(first: LocalDate, from: LocalDate): Long =
+    if (from.dayOfMonth == from.lengthOfMonth() && first.dayOfMonth > from.dayOfMonth) {
+        ChronoUnit.MONTHS.between(YearMonth.from(first), YearMonth.from(from))
+    } else {
+        ChronoUnit.MONTHS.between(first, from)
+    }
 
 /**
  * The day a series that began on [first] begins on once its occurrence on [from] moves to [to]. Every occurrence moves
- * along by as many days. The series can begin a little later than that when it would otherwise skip [to], because its
- * weeks would be the wrong ones of every other week, or its first month has no such day.
+ * along by as many days, adjusted to stay at or before [to] and keep [to] on the series' step — for example when the
+ * interval, weekday or month length would otherwise skip [to].
  */
 internal fun Recurrence.movedStart(first: LocalDate, from: LocalDate, to: LocalDate): LocalDate {
-    val moved = first.plusDays(ChronoUnit.DAYS.between(from, to))
-    val months = ChronoUnit.MONTHS.between(YearMonth.from(first), YearMonth.from(from))
+    val moved = minOf(first.plusDays(ChronoUnit.DAYS.between(from, to)), to)
+    val months = monthsBetween(first, from)
+    val step = interval.toLong()
     return when (frequency) {
-        Frequency.Daily -> moved
-        Frequency.Weekly -> firstDayInStep(moved, to)
-        Frequency.Monthly -> to.steppedBack(months, step = interval.toLong())
-        Frequency.Yearly -> to.steppedBack(months, step = interval * MONTHS_IN_YEAR)
+        Frequency.Daily -> {
+            val span = ChronoUnit.DAYS.between(moved, to).coerceAtLeast(0)
+            to.minusDays(step * (span / step))
+        }
+        Frequency.Weekly -> {
+            firstDayInStep(moved, to)
+        }
+        Frequency.Monthly -> {
+            to.steppedBack(months, step = step)
+        }
+        Frequency.Yearly -> {
+            to.steppedBack(months, step = step * MONTHS_IN_YEAR)
+        }
     }
 }
 
@@ -65,18 +90,21 @@ internal fun EventDraft.seriesStart(detail: EventDetail, begin: Long): Long =
 internal fun EventDraft.isSeriesStartSkipped(target: EditTarget?, begin: Long): Boolean {
     val detail = target?.detail
     val isKept = detail != null && isStartKept(detail, begin)
-    val first = if (detail == null) begin else seriesStart(detail, begin)
-    return !isAllDay && !isKept && Instant.ofEpochMilli(first).atZone(zone).toLocalTime() != start.toLocalTime()
+    if (isAllDay || isKept) return false
+    val firstDay = if (detail == null) start.toLocalDate() else movedStartDate(detail)
+    return zone.rules.getValidOffsets(firstDay.atTime(start.toLocalTime())).isEmpty()
 }
 
-// Every occurrence moves by as many days as the edited one and takes its time of day. Counting milliseconds instead
-// would shift the series by an hour whenever the clocks changed between its first occurrence and the edited one.
-private fun EventDraft.movedSeriesStart(detail: EventDetail): Long {
+private fun EventDraft.movedStartDate(detail: EventDetail): LocalDate {
     val own = detail.storedZone(zone)
     val first = Instant.ofEpochMilli(detail.seriesStart).atZone(own).toLocalDate()
     val from = detail.instance.firstDay(own)
     val to = start.toLocalDate()
-    val moved = (repeat as? Repeat.Rule)?.run { recurrence.movedStart(first, from, to) }
-        ?: first.plusDays(ChronoUnit.DAYS.between(from, to))
-    return copy(start = moved.atTime(start.toLocalTime())).beginMillis()
+    return (repeat as? Repeat.Rule)?.run { recurrence.movedStart(first, from, to) }
+        ?: minOf(first.plusDays(ChronoUnit.DAYS.between(from, to)), to)
 }
+
+// Every occurrence moves by as many days as the edited one and takes its time of day. Counting milliseconds instead
+// would shift the series by an hour whenever the clocks changed between its first occurrence and the edited one.
+private fun EventDraft.movedSeriesStart(detail: EventDetail): Long =
+    copy(start = movedStartDate(detail).atTime(start.toLocalTime())).beginMillis()

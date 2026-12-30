@@ -445,6 +445,100 @@ class EventWritesTest {
         assertEquals(listOf(HOUR, HOUR), lengths)
     }
 
+    @Test
+    fun aSpringForwardGapEditFromTheShiftedHourIsNotTreatedAsKept() {
+        // On 2026-03-08 in Los Angeles, 02:30 resolves to 03:30 PDT, the same epoch millis as 03:30.
+        val shifted = detail(begin = at("2026-03-08T03:30:00"), rule = "FREQ=DAILY")
+        val startingThatDay = shifted.copy(seriesStart = at("2026-03-08T03:30:00"))
+        val (firstDraft, firstTarget) = startingThatDay.opened(EditScope.AllEvents)
+        assertEquals(setOf(Problem.StartSkipped), firstDraft.startingAtTime(LocalTime.of(2, 30)).problems(firstTarget))
+
+        // When the series started on a normal day, editing 03:30 -> 02:30 is valid and moves DTSTART to 02:30.
+        val startingEarlier = shifted.copy(seriesStart = at("2026-03-01T03:30:00"))
+        val (earlierDraft, earlierTarget) = startingEarlier.opened(EditScope.AllEvents)
+        val edited = earlierDraft.startingAtTime(LocalTime.of(2, 30))
+        assertTrue(edited.problems(earlierTarget).isEmpty())
+        assertTrue(resolver.updateEvent(edited, earlierTarget))
+        assertEquals(at("2026-03-01T02:30:00"), written().getAsLong(Events.DTSTART))
+
+        // An RDATE series edited from 03:30 to 02:30 is treated as moved (torn) and refused.
+        calendar.writes.clear()
+        val dated = detail(begin = at("2026-03-08T03:30:00"), dates = DATES)
+        val (datedDraft, datedTarget) = dated.opened(EditScope.AllEvents)
+        assertFalse(resolver.updateEvent(datedDraft.startingAtTime(LocalTime.of(2, 30)), datedTarget))
+        assertTrue(calendar.writes.isEmpty())
+    }
+
+    @Test
+    fun aWeeklySeriesStartingOutsideItsDaysStaysOnOrBeforeTheEditedDay() {
+        val rules = listOf(
+            "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+            "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TU,WE,TH,FR",
+            "FREQ=WEEKLY;INTERVAL=1000000000;BYDAY=MO,TU,WE,TH,FR",
+            "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;UNTIL=20270104T075959Z",
+        )
+        rules.forEach { rule ->
+            val stored = detail(begin = at("2027-01-02T10:00:00"), rule = rule)
+                .copy(seriesStart = at("2027-01-02T10:00:00"))
+            val (draft, target) = stored.opened(EditScope.AllEvents)
+            assertTrue(rule, resolver.updateEvent(draft.startingAtTime(LocalTime.of(11, 0)), target))
+            assertEquals(rule, at("2027-01-02T11:00:00"), written().getAsLong(Events.DTSTART))
+            assertTrue(rule, resolver.updateEvent(draft.startingOn(LocalDate.of(2027, 1, 3)), target))
+            assertEquals(rule, at("2027-01-03T10:00:00"), written().getAsLong(Events.DTSTART))
+        }
+    }
+
+    @Test
+    fun changingFrequencyOrIntervalKeepsTheEditedDayInTheSeries() {
+        // Daily -> Weekly (no BYDAY) keeps the edited occurrence's weekday.
+        val daily = detail(begin = at("2026-12-10T10:00:00"), rule = "FREQ=DAILY")
+            .copy(seriesStart = at("2026-12-07T10:00:00"))
+        val (dailyDraft, dailyTarget) = daily.opened(EditScope.AllEvents)
+        val toWeeklyTime = dailyDraft.repeating(Frequency.Weekly).startingAtTime(LocalTime.of(11, 0))
+        assertTrue(resolver.updateEvent(toWeeklyTime, dailyTarget))
+        assertEquals(at("2026-12-10T11:00:00"), written().getAsLong(Events.DTSTART))
+        val toWeeklyDay = dailyDraft.repeating(Frequency.Weekly).startingOn(LocalDate.of(2026, 12, 11))
+        assertTrue(resolver.updateEvent(toWeeklyDay, dailyTarget))
+        assertEquals(at("2026-12-11T10:00:00"), written().getAsLong(Events.DTSTART))
+
+        // Weekly (no BYDAY) interval 1 -> 2 keeps the moved day on step.
+        val weekly = detail(begin = at("2026-12-14T10:00:00"), rule = "FREQ=WEEKLY")
+            .copy(seriesStart = at("2026-12-07T10:00:00"))
+        val (weeklyDraft, weeklyTarget) = weekly.opened(EditScope.AllEvents)
+        val everyOther = weeklyDraft.copy(repeat = Repeat.Rule(Recurrence(Frequency.Weekly, interval = 2)))
+            .startingOn(LocalDate.of(2026, 12, 15))
+        assertTrue(resolver.updateEvent(everyOther, weeklyTarget))
+        assertEquals(at("2026-12-15T10:00:00"), written().getAsLong(Events.DTSTART))
+
+        // Daily interval 1 -> 2 aligns DTSTART so the edited day stays an occurrence.
+        val tenDay = detail(begin = at("2026-12-10T10:00:00"), rule = "FREQ=DAILY")
+            .copy(seriesStart = at("2026-12-01T10:00:00"))
+        val (tenDraft, tenTarget) = tenDay.opened(EditScope.AllEvents)
+        val everyTwoDays = tenDraft.copy(repeat = Repeat.Rule(Recurrence(Frequency.Daily, interval = 2)))
+            .startingAtTime(LocalTime.of(11, 0))
+        assertTrue(resolver.updateEvent(everyTwoDays, tenTarget))
+        assertEquals(at("2026-12-02T11:00:00"), written().getAsLong(Events.DTSTART))
+
+        // Daily starting Jan 31 edited on Feb 1 -> Monthly does not jump back to Jan 1.
+        val monthEnd = detail(begin = at("2026-02-01T10:00:00"), rule = "FREQ=DAILY")
+            .copy(seriesStart = at("2026-01-31T10:00:00"))
+        val (endDraft, endTarget) = monthEnd.opened(EditScope.AllEvents)
+        val toMonthly = endDraft.repeating(Frequency.Monthly).startingAtTime(LocalTime.of(11, 0))
+        assertTrue(resolver.updateEvent(toMonthly, endTarget))
+        assertEquals(at("2026-02-01T11:00:00"), written().getAsLong(Events.DTSTART))
+    }
+
+    @Test
+    fun aSeriesSpanningFallBackTurnedIntoOneEventEndsWhenTheEditorSays() {
+        // The clocks go back this night. An eight-hour series shows an end at 06:00, which is nine real hours later.
+        val night = detail(begin = at("2026-10-31T22:00:00"), rule = "FREQ=DAILY")
+        val stored = night.copy(instance = night.instance.copy(end = night.instance.begin + 8 * HOUR))
+        val (draft, target) = stored.opened(EditScope.AllEvents)
+        assertEquals(LocalDateTime.of(2026, 11, 1, 6, 0), draft.end)
+        assertTrue(resolver.updateEvent(draft.repeating(null), target))
+        assertEquals(at("2026-11-01T06:00:00"), written().getAsLong(Events.DTEND))
+    }
+
     private companion object {
         const val EVENT = 7L
         const val DATES = "20261101T093000Z,20261108T093000Z"

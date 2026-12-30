@@ -7,6 +7,8 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Intent
+import android.os.Parcel
+import android.os.Parcelable
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Attendees
 import android.provider.CalendarContract.CalendarAlerts
@@ -233,10 +235,34 @@ class RemindersTest {
         assertEquals(CalendarAlerts.STATE_FIRED, later[CalendarAlerts.STATE])
     }
 
+    // It has no CREATOR, so reading it back fails the way a class from another app does.
+    private class Unreadable : Parcelable {
+        override fun describeContents() = 0
+
+        override fun writeToParcel(dest: Parcel, flags: Int) = Unit
+    }
+
+    private fun Intent.delivered(): Intent {
+        val parcel = Parcel.obtain()
+        return try {
+            writeToParcel(parcel, 0)
+            parcel.setDataPosition(0)
+            Intent.CREATOR.createFromParcel(parcel)
+        } finally {
+            parcel.recycle()
+        }
+    }
+
     @Test
     fun theCalendarsBroadcastIsHeardAndPostsTheReminder() = runTest {
         val due = System.currentTimeMillis() - 1000
-        calendar.alert(id = 1, title = "Standup", alarmTime = due, begin = due + 10 * MINUTE, end = due + HOUR)
+        val alert = calendar.alert(
+            id = 1,
+            title = "Standup",
+            alarmTime = due,
+            begin = due + 10 * MINUTE,
+            end = due + HOUR,
+        )
         val announced = Intent(
             CalendarContract.ACTION_EVENT_REMINDER,
             ContentUris.withAppendedId(CalendarContract.CONTENT_URI, due),
@@ -246,32 +272,108 @@ class RemindersTest {
         val dismisser = app.packageManager.getReceiverInfo(ComponentName(app, DismissReceiver::class.java), 0)
         assertFalse(dismisser.exported)
 
-        // Robolectric doesn't deliver broadcasts that carry data to manifest receivers, so this one is handed over.
-        DeviceSettings(app).save(Settings())
-        postReminders(app, due).join()
-        assertEquals(emptyList<Notification>(), posted())
+        try {
+            // Robolectric doesn't deliver broadcasts that carry data to manifest receivers, so this one is handed over.
+            DeviceSettings(app).save(Settings())
+            postReminders(app, due).join()
+            assertEquals(emptyList<Notification>(), posted())
 
-        DeviceSettings(app).save(on)
-        ReminderReceiver().onReceive(app, Intent(Intent.ACTION_VIEW).putExtra(CalendarAlerts.ALARM_TIME, due))
-        ReminderReceiver().onReceive(app, announced)
-        awaitUntil { posted().isNotEmpty() }
-        assertEquals(listOf("Standup"), posted().map { it.title() })
-        DeviceSettings(app).save(Settings())
+            DeviceSettings(app).save(on)
+            ReminderReceiver().onReceive(app, null)
+            ReminderReceiver().onReceive(app, Intent(Intent.ACTION_VIEW).putExtra(CalendarAlerts.ALARM_TIME, due))
+            ReminderReceiver().onReceive(app, announced)
+            awaitUntil { alert[CalendarAlerts.STATE] == CalendarAlerts.STATE_FIRED }
+            assertEquals(listOf("Standup"), posted().map { it.title() })
+        } finally {
+            DeviceSettings(app).save(Settings())
+        }
+    }
+
+    @Test
+    fun aBroadcastReadsItsTimeFromTheCalendarUriWithoutUnpackingExtras() = runTest {
+        // Ten minutes ago is outside the five-minute fallback, so only reading the URI finds it.
+        val due = System.currentTimeMillis() - 10 * MINUTE
+        val alert = calendar.alert(
+            id = 1,
+            title = "Standup",
+            alarmTime = due,
+            begin = due + 20 * MINUTE,
+            end = due + HOUR,
+        )
+        val uri = ContentUris.withAppendedId(CalendarContract.CONTENT_URI, due)
+        val broadcast = object : Intent(CalendarContract.ACTION_EVENT_REMINDER, uri) {
+            override fun getLongExtra(name: String?, defaultValue: Long): Long =
+                throw AssertionError("extras should not be read when the calendar URI carries the time")
+        }
+        try {
+            DeviceSettings(app).save(on)
+            ReminderReceiver().onReceive(app, broadcast)
+            awaitUntil { alert[CalendarAlerts.STATE] == CalendarAlerts.STATE_FIRED }
+            assertEquals(listOf("Standup"), posted().map { it.title() })
+        } finally {
+            DeviceSettings(app).save(Settings())
+        }
     }
 
     @Test
     fun aBroadcastWhoseExtrasCannotBeUnpackedIsOneWithoutATime() = runTest {
         val due = System.currentTimeMillis() - MINUTE
-        calendar.alert(id = 1, title = "Standup", alarmTime = due, begin = due + 10 * MINUTE, end = due + HOUR)
+        val alert = calendar.alert(
+            id = 1,
+            title = "Standup",
+            alarmTime = due,
+            begin = due + 10 * MINUTE,
+            end = due + HOUR,
+        )
+        calendar.alert(
+            id = 2,
+            title = "Earlier",
+            alarmTime = due - 10 * MINUTE,
+            begin = due + 10 * MINUTE,
+            end = due + HOUR,
+        )
         // Android 10 to 12 report an unknown serializable class this way.
         val unreadable = object : Intent(CalendarContract.ACTION_EVENT_REMINDER) {
             override fun getLongExtra(name: String?, defaultValue: Long): Long =
                 throw RuntimeException("ClassNotFoundException")
         }
-        DeviceSettings(app).save(on)
-        ReminderReceiver().onReceive(app, unreadable)
-        awaitUntil { posted().isNotEmpty() }
-        assertEquals(listOf("Standup"), posted().map { it.title() })
-        DeviceSettings(app).save(Settings())
+        try {
+            DeviceSettings(app).save(on)
+            ReminderReceiver().onReceive(app, unreadable)
+            awaitUntil { alert[CalendarAlerts.STATE] == CalendarAlerts.STATE_FIRED }
+            assertEquals(listOf("Standup"), posted().map { it.title() })
+        } finally {
+            DeviceSettings(app).save(Settings())
+        }
+    }
+
+    @Test
+    fun aParceledUnreadableExtraFallsBackToFiveMinutes() = runTest {
+        val due = System.currentTimeMillis() - MINUTE
+        val alert = calendar.alert(
+            id = 1,
+            title = "Standup",
+            alarmTime = due,
+            begin = due + 10 * MINUTE,
+            end = due + HOUR,
+        )
+        calendar.alert(
+            id = 2,
+            title = "Earlier",
+            alarmTime = due - 10 * MINUTE,
+            begin = due + 10 * MINUTE,
+            end = due + HOUR,
+        )
+        val unreadable = Intent(CalendarContract.ACTION_EVENT_REMINDER)
+            .putExtra(CalendarAlerts.ALARM_TIME, Unreadable())
+            .delivered()
+        try {
+            DeviceSettings(app).save(on)
+            ReminderReceiver().onReceive(app, unreadable)
+            awaitUntil { alert[CalendarAlerts.STATE] == CalendarAlerts.STATE_FIRED }
+            assertEquals(listOf("Standup"), posted().map { it.title() })
+        } finally {
+            DeviceSettings(app).save(Settings())
+        }
     }
 }

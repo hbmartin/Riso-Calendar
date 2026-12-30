@@ -122,6 +122,17 @@ class DraftEditsTest {
     }
 
     @Test
+    fun returningToTheOriginalFieldsIsNotDirtyAfterWeekdaysBookkeeping() {
+        val original = draft.startingOn(LocalDate.of(2027, 1, 4)).repeating(Frequency.Weekly).onWeekdays(WORK_DAYS)
+        val back = original
+            .startingOn(LocalDate.of(2027, 1, 2))
+            .onWeekdays(WORK_DAYS)
+            .startingOn(LocalDate.of(2027, 1, 4))
+        assertFalse(EditorState(draft = back, original = original).isDirty)
+        assertTrue(EditorState(draft = back.startingOn(LocalDate.of(2027, 1, 5)), original = original).isDirty)
+    }
+
+    @Test
     fun aSeriesIsJudgedByItsTimesOnTheClock() {
         // 01:15 comes after 01:30 on this one day, when the hour happens twice, and on no other day of the series.
         val first = LocalDateTime.of(2026, 11, 1, 1, 30)

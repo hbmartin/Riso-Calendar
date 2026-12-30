@@ -85,4 +85,5 @@ private fun EventDraft.ruleFromFields(): String? = when (val choice = repeat) {
 internal fun EventDraft.isStartKept(detail: EventDetail, begin: Long): Boolean =
     begin == detail.instance.begin &&
         isAllDay == detail.instance.isAllDay &&
-        storedZone() == detail.storedZone(zone)
+        storedZone() == detail.storedZone(zone) &&
+        (isAllDay || start == detail.instance.startAt(storedZone()))

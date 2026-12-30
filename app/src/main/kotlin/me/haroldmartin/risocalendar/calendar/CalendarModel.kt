@@ -29,6 +29,9 @@ private const val KEY_TAB = "tab"
 
 private data class LoadSettings(val defaultView: ViewMode, val isDeclinedShown: Boolean, val hidden: Set<Long>)
 
+private fun Settings.toLoadSettings() =
+    LoadSettings(view.defaultView, isDeclinedShown = view.isDeclinedShown, hidden = hidden)
+
 private fun SavedStateHandle.restore(clock: Clock): CalendarState {
     val today = LocalDate.now(clock)
     return CalendarState(
@@ -47,6 +50,14 @@ private fun CalendarAction.needsReload(): Boolean = when (this) {
     is Device -> this == Device.Resume || this == Device.Sync
     is Find, is Write -> false
 }
+
+private fun CalendarAction.checksClock(): Boolean = when (this) {
+    is Pick -> this == Pick.Close || (this is Pick.Open && !isRevealed)
+    is Find -> this == Find.Close
+    is Nav, is Write, is Device -> false
+}
+
+private fun CalendarState.isSameDay(clock: Clock): Boolean = LocalDate.now(clock) == today && clock.zone == zone
 
 /**
  * Owns the calendar screen's state. It reloads when the view moves, when load-affecting settings change and when
@@ -70,6 +81,7 @@ internal class CalendarModel(
     private val requests = MutableStateFlow<LaunchRequest?>(null)
     private val settled = MutableStateFlow(false)
     private val loadedSettings = MutableStateFlow<LoadSettings?>(null)
+    private val loadedLists = MutableStateFlow(LoadedLists())
     private val desk = EventDesk(
         current = current,
         links = DeskLinks(
@@ -100,37 +112,64 @@ internal class CalendarModel(
 
     private fun mode(): ViewMode = current.value.mode ?: settings().view.defaultView
 
-    private fun loadSettings() =
-        settings().run { LoadSettings(view.defaultView, isDeclinedShown = view.isDeclinedShown, hidden = hidden) }
-
     fun onAction(action: CalendarAction) {
-        when (action) {
+        val hasOpenEditor = current.value.editor != null
+        val isRolled = when (action) {
             is Nav -> {
-                val mode = mode()
-                current.update { it.navigate(action, mode) }
-                saved[KEY_MODE] = current.value.mode?.name
-                saved[KEY_ANCHOR] = current.value.anchor.toEpochDay()
-                saved[KEY_TAB] = current.value.tab.name
+                navigate(action)
             }
             is Pick -> {
                 desk.pick(action, mode())
+                false
             }
             is Find -> {
                 find(action)
+                false
             }
             is Write -> {
                 desk.write(action)
+                false
             }
             is Device -> {
                 device(action)
+                false
             }
         }
-        // Only actions that change the visible range or device clock reload. Typing, switching tabs, opening an
-        // already-loaded event or queuing a launch request do not, and writes reload once stored.
-        // Switching tabs and opening an event in view still move the clock on, so finished events leave the agenda.
+        val isEditorClosed = hasOpenEditor && current.value.editor == null
+        // Only actions that change the visible range or device clock reload. Typing, switching tabs, opening or
+        // closing an event in view, closing search or closing the editor do not, and writes reload once stored.
+        // Those non-reloading actions still check the clock so finished items leave and day or zone changes reload.
         when {
-            action.needsReload() -> loads.tryEmit(Unit)
-            action is Nav || action is Pick.Open -> current.update { it.asOf(clock().millis()) }
+            isRolled || action.needsReload() -> loads.tryEmit(Unit)
+            action.checksClock() || isEditorClosed -> refreshClock()
+        }
+    }
+
+    private fun navigate(action: Nav): Boolean {
+        val mode = mode()
+        val nowClock = if (action is Nav.Tab) clock() else null
+        val isRolled = nowClock != null && !current.value.isSameDay(nowClock)
+        current.update { state ->
+            val moved = state.navigate(action, mode)
+            when {
+                nowClock == null -> moved
+                isRolled -> moved.movedTo(LocalDate.now(nowClock), nowClock.zone)
+                else -> moved.asOf(nowClock.millis(), loadedLists.value)
+            }
+        }
+        saved[KEY_MODE] = current.value.mode?.name
+        saved[KEY_ANCHOR] = current.value.anchor.toEpochDay()
+        saved[KEY_TAB] = current.value.tab.name
+        return isRolled
+    }
+
+    private fun refreshClock() {
+        val nowClock = clock()
+        if (!current.value.isSameDay(nowClock)) {
+            current.update { it.movedTo(LocalDate.now(nowClock), nowClock.zone) }
+            loads.tryEmit(Unit)
+        } else {
+            current.update { it.asOf(nowClock.millis(), loadedLists.value) }
         }
     }
 
@@ -140,24 +179,27 @@ internal class CalendarModel(
      */
     fun onSettingsChanged() {
         settled.value = true
-        if (loadedSettings.value != loadSettings()) loads.tryEmit(Unit)
+        if (loadedSettings.value != settings().toLoadSettings()) loads.tryEmit(Unit)
     }
 
     private suspend fun load() {
         val before = current.value
         if (before.access == Access.Granted) {
-            // Noted before reading, so a setting changed and changed back during the read is not taken for unchanged.
-            loadedSettings.value = loadSettings()
+            // Snapshot settings once so the recorded load settings, queried view range and filtered lists always agree.
+            val shown = settings()
+            loadedSettings.value = shown.toLoadSettings()
+            val viewMode = before.mode ?: shown.view.defaultView
             val now = clock().millis()
             val loaded = Loaded(
                 calendars = repository.calendars(),
-                events = repository.instances(before.viewRange(mode())),
+                events = repository.instances(before.viewRange(viewMode)),
                 agenda = repository.instances(before.agendaRange()),
                 invites = repository.instances(inviteRange(now)),
                 now = now,
             )
-            val shown = settings()
-            current.update { it.with(loaded, shown) }
+            val lists = loaded.lists(before, shown)
+            loadedLists.value = lists
+            current.update { it.with(loaded, lists) }
             current.value.selected?.let { desk.showDetail(it) }
             // Re-run any open search through the single search pipeline so reloads cannot race typing.
             current.value.search?.let { searches.tryEmit(it.query) }
@@ -201,7 +243,8 @@ internal class CalendarModel(
                 current.update { it.copy(access = access) }
             }
             Device.Resume -> {
-                current.update { it.movedTo(LocalDate.now(clock()), clock().zone) }
+                val nowClock = clock()
+                current.update { it.movedTo(LocalDate.now(nowClock), nowClock.zone) }
             }
             Device.Sync -> {
                 viewModelScope.launch { repository.sync() }

@@ -49,7 +49,8 @@ internal fun ContentResolver.updateEvent(draft: EventDraft, target: EditTarget):
     val eventId = detail.instance.eventId
     val schedule = draft.schedule(target)
     val hasDates = detail.dates.isNotBlank() && draft.repeat == detail.repeat(draft.zone)
-    val values = draft.eventValues(schedule, seriesStart = draft.seriesStart(detail, schedule.begin))
+    val seriesStart = if (schedule.rule == null) schedule.begin else draft.seriesStart(detail, schedule.begin)
+    val values = draft.eventValues(schedule, seriesStart = seriesStart)
     if (!hasDates) values.putNull(Events.RDATE)
     val update = ContentProviderOperation.newUpdate(ContentUris.withAppendedId(Events.CONTENT_URI, eventId))
         .withValues(values)

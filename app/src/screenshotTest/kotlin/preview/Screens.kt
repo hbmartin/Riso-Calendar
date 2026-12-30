@@ -19,6 +19,7 @@ import me.haroldmartin.risocalendar.calendar.PaneTab
 import me.haroldmartin.risocalendar.calendar.ScreenLinks
 import me.haroldmartin.risocalendar.calendar.SearchState
 import me.haroldmartin.risocalendar.calendar.board
+import me.haroldmartin.risocalendar.calendar.lists
 import me.haroldmartin.risocalendar.calendar.opened
 import me.haroldmartin.risocalendar.calendar.with
 import me.haroldmartin.risocalendar.data.Frequency
@@ -58,7 +59,8 @@ private fun sample(mode: ViewMode, open: String? = null): CalendarState {
     val now = TODAY.atTime(8, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
     val events = data.events.map { it.instance }
     val start = CalendarState(today = TODAY, zone = ZoneOffset.UTC, now = now, access = Access.Granted, mode = mode)
-    val loaded = start.with(Loaded(data.calendars, events, events, events, now), Settings())
+    val fresh = Loaded(data.calendars, events, events, events, now)
+    val loaded = start.with(fresh, fresh.lists(start, Settings()))
     val detail = data.events.find { it.instance.title == open && it.instance.begin >= now } ?: return loaded
     return loaded.opened(detail.instance, mode, isRevealed = true).copy(detail = detail)
 }

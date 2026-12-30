@@ -51,6 +51,9 @@ private fun CreationExtras.withoutIntentExtras(): CreationExtras =
 class MainActivity :
     ComponentActivity(),
     Platform {
+    override val defaultViewModelCreationExtras: CreationExtras
+        get() = super.defaultViewModelCreationExtras.withoutIntentExtras()
+
     private val settings: SettingsModel by viewModels {
         viewModelFactory { initializer { SettingsModel(DeviceSettings(applicationContext)) } }
     }
@@ -60,7 +63,7 @@ class MainActivity :
                 CalendarModel(
                     repository = calendarRepository(applicationContext),
                     settings = { settings.state.value.settings },
-                    saved = withoutIntentExtras().createSavedStateHandle(),
+                    saved = createSavedStateHandle(),
                     // Widgets follow a change made here at once, without waiting for the calendar to announce it.
                     onWritten = { refreshWidgets(applicationContext) },
                 )

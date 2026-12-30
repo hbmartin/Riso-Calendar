@@ -23,6 +23,7 @@ private const val DATE_SHARE = 1.6f
 @Composable
 internal fun EventPane(form: EditorForm, hasMore: Boolean, modifier: Modifier = Modifier) {
     val draft = form.editor.draft
+    val problems = form.editor.problems()
     val isOneOfSeries = form.editor.target?.scope == EditScope.ThisEvent
     PagedColumn(
         paging = form.paging,
@@ -39,7 +40,7 @@ internal fun EventPane(form: EditorForm, hasMore: Boolean, modifier: Modifier = 
             checked = draft.isAllDay,
             onCheckedChange = { isOn -> form.onChange { it.copy(isAllDay = isOn) } },
         ) { Text(stringResource(R.string.all_day)) }
-        WhenRows(form)
+        WhenRows(form, problems)
         // One occurrence split off from a series cannot repeat by itself.
         if (!isOneOfSeries) {
             FieldRow(
@@ -48,7 +49,7 @@ internal fun EventPane(form: EditorForm, hasMore: Boolean, modifier: Modifier = 
                 onClick = { form.onPage(EditorPage.Repeat) },
             )
             // Said here too, because this is where Save is and the repeat has a page of its own.
-            if (Problem.RepeatEndsBeforeStart in form.editor.problems()) {
+            if (Problem.RepeatEndsBeforeStart in problems) {
                 ProblemText(R.string.problem_repeat_ends_first)
             }
         }
@@ -88,7 +89,7 @@ private fun CalendarRow(form: EditorForm, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ColumnScope.WhenRows(form: EditorForm) {
+private fun ColumnScope.WhenRows(form: EditorForm, problems: Set<Problem>) {
     val draft = form.editor.draft
     WhenRow(
         label = stringResource(R.string.starts),
@@ -102,7 +103,6 @@ private fun ColumnScope.WhenRows(form: EditorForm) {
         form = form,
         pages = EditorPage.EndDate to EditorPage.EndTime,
     )
-    val problems = form.editor.problems()
     if (Problem.EndsBeforeStart in problems) ProblemText(R.string.problem_ends_first)
     if (Problem.StartSkipped in problems) ProblemText(R.string.problem_start_skipped)
     if (!draft.isAllDay) {

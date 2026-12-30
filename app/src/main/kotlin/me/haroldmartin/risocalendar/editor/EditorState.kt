@@ -23,7 +23,7 @@ internal data class EditorState(
 internal enum class Problem { EndsBeforeStart, StartSkipped, RepeatEndsBeforeStart }
 
 /** Whether closing the editor would lose changes. */
-internal val EditorState.isDirty: Boolean get() = draft != original
+internal val EditorState.isDirty: Boolean get() = draft.copy(chosenDays = null) != original.copy(chosenDays = null)
 
 /**
  * What stands in the way of saving this draft in place of [target]. Single timed events are compared as they would be

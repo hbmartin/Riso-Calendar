@@ -9,6 +9,7 @@ import me.haroldmartin.risocalendar.data.lastDay
 import me.haroldmartin.risocalendar.settings.Settings
 import me.haroldmartin.risocalendar.settings.ViewMode
 import me.haroldmartin.risocalendar.settings.visible
+import me.haroldmartin.risocalendar.widget.endIn
 import java.time.ZoneId
 
 private fun eventOrder(zone: ZoneId): Comparator<EventInstance> =
@@ -25,10 +26,10 @@ private fun CalendarState.upcoming(candidates: List<EventInstance>, now: Long): 
         candidates.take(LIST_LIMIT)
     }
 
-// Unanswered invitations whose occurrence has not ended yet, one per event.
-private fun openInvites(candidates: List<EventInstance>, now: Long): List<EventInstance> = candidates
+// Unanswered invitations whose occurrence has not ended yet, one per event. All-day ones last until local midnight.
+private fun CalendarState.openInvites(candidates: List<EventInstance>, now: Long): List<EventInstance> = candidates
     .asSequence()
-    .filter { it.end > now }
+    .filter { it.endIn(zone) > now }
     .distinctBy { it.eventId }
     .take(LIST_LIMIT)
     .toList()

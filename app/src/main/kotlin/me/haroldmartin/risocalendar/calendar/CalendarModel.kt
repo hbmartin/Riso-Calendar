@@ -194,7 +194,7 @@ internal class CalendarModel(
                 calendars = repository.calendars(),
                 events = repository.instances(before.viewRange(viewMode)),
                 agenda = repository.instances(before.agendaRange()),
-                invites = repository.instances(inviteRange(now)),
+                invites = repository.instances(before.inviteRange(now)),
                 now = now,
             )
             val lists = loaded.lists(before, shown)

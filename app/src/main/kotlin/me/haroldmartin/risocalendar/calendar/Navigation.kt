@@ -3,7 +3,7 @@ package me.haroldmartin.risocalendar.calendar
 import me.haroldmartin.risocalendar.data.TimeRange
 import me.haroldmartin.risocalendar.data.dayRange
 import me.haroldmartin.risocalendar.settings.ViewMode
-import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -61,8 +61,11 @@ internal fun CalendarState.viewRange(mode: ViewMode): TimeRange = when (mode) {
 /** The time the agenda covers, from the selected day on. */
 internal fun CalendarState.agendaRange(): TimeRange = dayRange(selectedDay, selectedDay.plusDays(AGENDA_DAYS), zone)
 
-/** The time in which unanswered invitations are still worth showing. */
-internal fun inviteRange(now: Long): TimeRange = TimeRange(now, now + Duration.ofDays(INVITE_DAYS).toMillis())
+/** The time in which unanswered invitations are still worth showing, from the whole of the day at [now] on. */
+internal fun CalendarState.inviteRange(now: Long): TimeRange {
+    val day = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    return dayRange(day, day.plusDays(INVITE_DAYS), zone)
+}
 
 /** The time a search looks through. */
 internal fun CalendarState.searchRange(): TimeRange =

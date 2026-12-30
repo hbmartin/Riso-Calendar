@@ -843,6 +843,57 @@ class CalendarModelTest {
         assertEquals(before, watched.reads.get())
     }
 
+    // An all-day invitation for 29 December, in storage that answers a read with what overlaps the range it is given.
+    private val allDayInvite = EventInstance(
+        eventId = 1,
+        calendarId = 1,
+        title = "Offsite",
+        location = "",
+        begin = Instant.parse("2026-12-29T00:00:00Z").toEpochMilli(),
+        end = Instant.parse("2026-12-30T00:00:00Z").toEpochMilli(),
+        isAllDay = true,
+        rsvp = Rsvp.Invited,
+        isRecurring = false,
+        organizer = "",
+    )
+
+    private inner class AllDayInvite(watched: Watched) : CalendarRepository by watched {
+        override suspend fun instances(range: TimeRange, query: String): List<EventInstance> =
+            listOf(allDayInvite).filter { it.begin < range.end && it.end > range.begin }
+    }
+
+    private fun clockAt(text: String, zone: String): Clock =
+        LocalDateTime.parse(text).atZone(ZoneId.of(zone)).run { Clock.fixed(toInstant(), this.zone) }
+
+    @Test
+    fun anAllDayInvitationStaysUntilTheLocalDayIsOver() {
+        // The day ends at midnight UTC in storage, which is four in the afternoon in Los Angeles.
+        val zone = "America/Los_Angeles"
+        clock = clockAt("2026-12-29T15:55:00", zone)
+        val watched = Watched()
+        val model = granted(AllDayInvite(watched))
+        assertEquals(listOf(allDayInvite), model.state.value.invites)
+        val before = watched.reads.get()
+        clock = clockAt("2026-12-29T16:05:00", zone)
+        assertEquals(listOf(allDayInvite), model.act(Nav.Tab(PaneTab.Invites)).invites)
+        assertEquals(before, watched.reads.get())
+        // Reading the calendars again finds it too.
+        assertEquals(listOf(allDayInvite), model.act(Device.Resume).invites)
+        assertEquals(before + 1, watched.reads.get())
+        clock = clockAt("2026-12-30T00:00:00", zone)
+        assertEquals(emptyList<EventInstance>(), model.act(Nav.Tab(PaneTab.Agenda)).invites)
+    }
+
+    @Test
+    fun anAllDayInvitationLeavesOnceTheLocalDayIsOver() {
+        // Midnight UTC is nine in the morning of the next day in Tokyo.
+        clock = clockAt("2026-12-29T23:55:00", "Asia/Tokyo")
+        val model = granted(AllDayInvite(Watched()))
+        assertEquals(listOf(allDayInvite), model.state.value.invites)
+        clock = clockAt("2026-12-30T00:05:00", "Asia/Tokyo")
+        assertEquals(emptyList<EventInstance>(), model.act(Device.Resume).invites)
+    }
+
     @Test
     fun crossingMidnightOrChangingZoneReloadsOnTabOrClose() {
         val watched = Watched()

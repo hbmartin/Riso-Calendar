@@ -11,7 +11,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import me.haroldmartin.riso.RisoPaletteColor
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 private val Context.preferences by preferencesDataStore("settings")
 
@@ -36,11 +39,15 @@ private object Keys {
 private const val NO_REMINDER = -1
 private const val LAST_HOUR = 23
 
-internal class DeviceSettings(private val context: Context) : SettingsStore {
-    override suspend fun read(): Settings = context.preferences.data.first().toSettings()
+// Keep preference decoding and DataStore initialization off the main looper.
+internal class DeviceSettings(
+    private val context: Context,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) : SettingsStore {
+    override suspend fun read(): Settings = withContext(io) { context.preferences.data.first().toSettings() }
 
     override suspend fun save(settings: Settings) {
-        context.preferences.edit { values -> values.write(settings) }
+        withContext(io) { context.preferences.edit { values -> values.write(settings) } }
     }
 }
 

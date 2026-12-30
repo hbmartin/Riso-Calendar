@@ -632,7 +632,41 @@ class CalendarModelTest {
         model.onSettingsChanged()
         gate.complete(Unit)
         shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(dayRange(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31), ZoneOffset.UTC) in ranges)
+        val year = dayRange(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31), ZoneOffset.UTC)
+        assertTrue(year in ranges)
+        // Month view extends into Jan 2027, whereas the 2026 Year range stops on Dec 31 (excluding Flight to Lisbon).
+        assertTrue(model.state.value.events.none { it.title == "Flight to Lisbon" })
+    }
+
+    @Test
+    fun aLoadKeepsOneSettingsSnapshotAcrossSuspensions() {
+        val gate = CompletableDeferred<Unit>()
+        val ranges = CopyOnWriteArrayList<TimeRange>()
+        var flip = false
+        val slow = object : CalendarRepository by calendar {
+            override suspend fun calendars(): List<CalendarInfo> {
+                if (flip) gate.await()
+                return calendar.calendars()
+            }
+
+            override suspend fun instances(range: TimeRange, query: String): List<EventInstance> {
+                ranges += range
+                return calendar.instances(range, query)
+            }
+        }
+        settings = Settings(view = ViewOptions(defaultView = ViewMode.Year))
+        val model = granted(slow)
+        ranges.clear()
+        flip = true
+        model.act(Device.Resume)
+        // Settings transiently flip while calendars() is suspended, then conflate back without onSettingsChanged().
+        settings = Settings(view = ViewOptions(defaultView = ViewMode.Month), hidden = setOf(1L, 2L))
+        gate.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        settings = Settings(view = ViewOptions(defaultView = ViewMode.Year))
+        val year = dayRange(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31), ZoneOffset.UTC)
+        assertTrue("queried range matches the snapshot taken at load start", year in ranges)
+        assertTrue("agenda filtering matches the same snapshot", model.state.value.agenda.isNotEmpty())
     }
 
     @Test
@@ -736,6 +770,106 @@ class CalendarModelTest {
         clock = Clock.fixed(Instant.ofEpochMilli(second.end), ZoneOffset.UTC)
         assertFalse(second in model.act(Pick.Open(second, isRevealed = false)).agenda)
         assertEquals(before, watched.reads.get())
+    }
+
+    @Test
+    fun closingDetailSearchOrEditorDropsFinishedEventsWithoutReading() {
+        clock = Clock.fixed(Instant.parse("2026-12-29T09:00:00Z"), ZoneOffset.UTC)
+        val watched = Watched()
+        val model = granted(watched)
+        val before = watched.reads.get()
+        val tomorrow = Instant.parse("2026-12-30T00:00:00Z").toEpochMilli()
+        val timed = model.state.value.agenda.filter { !it.isAllDay && it.end < tomorrow }
+        val first = timed[0]
+        val second = timed.first { it.end > first.end }
+        val third = timed.first { it.end > second.end }
+        // Leaving detail open until an event ends drops it on Back (Pick.Close).
+        model.act(Pick.Open(first, isRevealed = false))
+        clock = Clock.fixed(Instant.ofEpochMilli(first.end), ZoneOffset.UTC)
+        assertFalse(first in model.act(Pick.Close).agenda)
+        // Closing Search drops newly finished events without a reload.
+        model.act(Find.Open)
+        clock = Clock.fixed(Instant.ofEpochMilli(second.end), ZoneOffset.UTC)
+        assertFalse(second in model.act(Find.Close).agenda)
+        // Discarding an edited draft also drops newly finished events without a reload.
+        model.act(Write.New(), Write.Change { it.copy(title = "Temp") })
+        clock = Clock.fixed(Instant.ofEpochMilli(third.end), ZoneOffset.UTC)
+        assertFalse(third in model.act(Write.Close(), Pick.Confirm()).agenda)
+        assertEquals(before, watched.reads.get())
+    }
+
+    @Test
+    fun finishedInvitationsLeaveAndBackfillWithoutReading() {
+        val start = clock.millis() + 60_000L
+        fun invite(id: Long, offsetMinutes: Long, lengthMinutes: Long = 1L) = EventInstance(
+            eventId = id,
+            calendarId = 1,
+            title = "Invite $id",
+            location = "",
+            begin = start + offsetMinutes * 60_000L,
+            end = start + (offsetMinutes + lengthMinutes) * 60_000L,
+            isAllDay = false,
+            rsvp = Rsvp.Invited,
+            isRecurring = false,
+            organizer = "",
+        )
+        // Event 1 repeats soon after; events 2..(LIST_LIMIT + 1) fill past the limit so the last one can backfill.
+        val firstEnded = invite(id = 1L, offsetMinutes = 0L)
+        val firstNext = invite(id = 1L, offsetMinutes = 5L)
+        val secondEnded = invite(id = 2L, offsetMinutes = 1L)
+        val rest = (3L..LIST_LIMIT + 1L).map { id -> invite(id = id, offsetMinutes = id + 10L) }
+        val pool = listOf(firstEnded, firstNext, secondEnded) + rest
+        val watched = Watched()
+        val crowded = object : CalendarRepository by watched {
+            override suspend fun instances(range: TimeRange, query: String) = pool
+        }
+        val model = granted(crowded)
+        val before = watched.reads.get()
+        assertEquals(LIST_LIMIT, model.state.value.invites.size)
+        assertEquals(firstEnded, model.state.value.invites.first())
+
+        // Once the first occurrence of event 1 ends, its next occurrence stays in the inbox.
+        clock = Clock.fixed(Instant.ofEpochMilli(firstEnded.end), ZoneOffset.UTC)
+        val afterFirst = model.act(Nav.Tab(PaneTab.Invites))
+        assertTrue(firstNext in afterFirst.invites)
+        assertFalse(firstEnded in afterFirst.invites)
+
+        // Once event 2 ends, the (LIST_LIMIT + 1)th invitation moves up into its place.
+        clock = Clock.fixed(Instant.ofEpochMilli(secondEnded.end), ZoneOffset.UTC)
+        val afterSecond = model.act(Nav.Tab(PaneTab.Agenda))
+        assertFalse(secondEnded in afterSecond.invites)
+        assertEquals(LIST_LIMIT, afterSecond.invites.size)
+        assertTrue(rest.last() in afterSecond.invites)
+        assertEquals(before, watched.reads.get())
+    }
+
+    @Test
+    fun crossingMidnightOrChangingZoneReloadsOnTabOrClose() {
+        val watched = Watched()
+        val model = granted(watched)
+        val before = watched.reads.get()
+        clock = Clock.fixed(Instant.parse("2026-12-30T01:00:00Z"), ZoneOffset.UTC)
+        val nextDay = model.act(Nav.Tab(PaneTab.Calendars))
+        assertEquals(today.plusDays(1), nextDay.today)
+        assertEquals(today.plusDays(1), nextDay.anchor)
+        assertEquals(today.plusDays(1), nextDay.selectedDay)
+        assertEquals(before + 1, watched.reads.get())
+
+        val dentist = nextDay.event("Dentist")
+        model.act(Pick.Open(dentist, isRevealed = false))
+        clock = Clock.fixed(Instant.parse("2026-12-30T01:05:00Z"), ZoneId.of("Asia/Tokyo"))
+        val zoned = model.act(Pick.Close)
+        assertEquals(ZoneId.of("Asia/Tokyo"), zoned.zone)
+        assertEquals(before + 2, watched.reads.get())
+    }
+
+    @Test
+    fun aNoOpTabTapLeavesStateUnchangedWhenNothingFinished() {
+        val model = granted()
+        val before = model.state.value
+        clock = Clock.fixed(clock.instant().plusSeconds(1), ZoneOffset.UTC)
+        val after = model.act(Nav.Tab(PaneTab.Agenda))
+        assertTrue(before === after)
     }
 
     @Test

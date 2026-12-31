@@ -1,111 +1,204 @@
 package me.haroldmartin.risocalendar.calendar
 
-import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import me.haroldmartin.riso.RisoDayCell
+import me.haroldmartin.riso.RisoMonthGrid
 import me.haroldmartin.riso.RisoTheme
+import me.haroldmartin.riso.risoClickable
+import me.haroldmartin.risocalendar.R
+import me.haroldmartin.risocalendar.data.DAYS_IN_WEEK
 import me.haroldmartin.risocalendar.data.EventInstance
-import me.haroldmartin.risocalendar.data.monthGrid
-import me.haroldmartin.risocalendar.data.weekNumber
+import me.haroldmartin.risocalendar.ui.CalendarMark
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.format.TextStyle
 
-private val WEEK_NUMBER_WIDTH = 28.dp
+/** The smallest gap used inside the calendar views. */
+internal val CELL_PADDING = 2.dp
 
-/** One day of the month grid: its events and how many event titles its cell has room for. */
-internal data class MonthDay(
-    val date: LocalDate,
-    val events: List<EventInstance>,
-    val lines: Int,
-    val isInMonth: Boolean,
-)
+/** The weeks every month of the library's grid is drawn with. */
+internal const val WEEKS_SHOWN = 6
 
-/** A month as whole weeks, each day listing as many event titles as fit. */
+private val MARK_SIZE = 9.dp
+private const val MAX_MARKS = 5
+
+// What a day cell keeps around its number and its content.
+private val CELL_FRAME = 14.dp
+
+// What fits under a day's number: titles by their lines, or else marks. Without room for either, the marks go over the
+// lower edge of the number.
+private data class CellRoom(val lines: Int, val marks: Int, val isBelowNumber: Boolean)
+
+/** A month as whole weeks, each day naming as many of its events as fit. */
 @Composable
 internal fun MonthView(board: Board, onAction: (CalendarAction) -> Unit, modifier: Modifier = Modifier) {
-    val anchor = board.state.anchor
-    val month = YearMonth.from(anchor)
-    val weeks = remember(month, board.weekStart) { monthGrid(month, board.weekStart) }
-    val first = weeks.firstOrNull()?.firstOrNull() ?: anchor
-    val last = weeks.lastOrNull()?.lastOrNull() ?: anchor
-    val byDay = remember(board.events, first, last, board.state.zone) { board.eventsByDay(first, last) }
-    val hasWeekNumbers = board.settings.view.isWeekNumberShown
-    Column(modifier) {
-        WeekdayNames(weeks.firstOrNull().orEmpty(), board, if (hasWeekNumbers) WEEK_NUMBER_WIDTH else 0.dp)
-        BoxWithConstraints(
-            Modifier.weight(1f).fillMaxWidth().border(RisoTheme.borders.standard, RisoTheme.colors.outline),
-        ) {
-            val lineHeight = with(LocalDensity.current) { RisoTheme.typography.supporting.lineHeight.toDp() }
-            val room = maxHeight / weeks.size.coerceAtLeast(1) - DAY_NUMBER_SIZE - CELL_INSET * 2
-            val lines = (room / lineHeight).toInt().coerceAtLeast(0)
-            Column {
-                weeks.forEach { week ->
-                    Row(Modifier.weight(1f)) {
-                        if (hasWeekNumbers) WeekNumber(week, board)
-                        week.forEach { date ->
-                            val day = MonthDay(
-                                date = date,
-                                events = byDay[date].orEmpty(),
-                                lines = lines,
-                                isInMonth = YearMonth.from(date) == month,
-                            )
-                            MonthCell(
-                                day = day,
-                                board = board,
-                                onAction = onAction,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                            )
-                        }
-                    }
-                }
-            }
-        }
+    val state = board.state
+    val month = YearMonth.from(state.anchor)
+    val byDay = remember(board.events, month, state.zone) {
+        board.eventsByDay(
+            first = month.atDay(1).minusDays(DAYS_IN_WEEK.toLong()),
+            last = month.atEndOfMonth().plusDays(DAYS_IN_WEEK * 2L),
+        )
     }
-}
-
-@Composable
-private fun WeekdayNames(days: List<LocalDate>, board: Board, inset: Dp) {
-    Row(Modifier.fillMaxWidth()) {
-        Spacer(Modifier.width(inset))
-        days.forEach { day ->
-            Text(
-                text = day.dayOfWeek.getDisplayName(TextStyle.SHORT, board.formats.locale),
-                modifier = Modifier.weight(1f),
-                style = RisoTheme.typography.supporting,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Clip,
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val type = RisoTheme.typography
+        val (numberHeight, lineHeight) = with(LocalDensity.current) {
+            type.label.lineHeight.toDp() to type.supporting.lineHeight.toDp()
+        }
+        // The weeks share what the weekday names leave of the height. The days share the width with any week numbers.
+        val height = (maxHeight - lineHeight) / WEEKS_SHOWN - numberHeight - CELL_FRAME
+        val isNumbered = board.settings.view.isWeekNumberShown
+        val width = maxWidth / (if (isNumbered) DAYS_IN_WEEK + 1 else DAYS_IN_WEEK)
+        val room = CellRoom(
+            lines = (height / lineHeight).toInt(),
+            marks = (width / (MARK_SIZE + CELL_PADDING)).toInt().coerceIn(1, MAX_MARKS),
+            isBelowNumber = height >= MARK_SIZE,
+        )
+        RisoMonthGrid(
+            month = month,
+            modifier = Modifier.fillMaxSize().selectableGroup(),
+            firstDayOfWeek = board.weekStart,
+            showWeekNumbers = isNumbered,
+            showAdjacentDays = true,
+        ) { date ->
+            MonthDay(
+                date = date,
+                events = byDay[date].orEmpty(),
+                room = room,
+                board = board,
+                onAction = onAction,
             )
         }
     }
 }
 
 @Composable
-private fun WeekNumber(week: List<LocalDate>, board: Board, modifier: Modifier = Modifier) {
-    val number = week.firstOrNull()?.let { weekNumber(it, board.weekStart) }
-    Text(
-        text = number?.toString().orEmpty(),
-        modifier = modifier.width(WEEK_NUMBER_WIDTH).fillMaxHeight().wrapContentHeight(Alignment.Top),
-        color = RisoTheme.colors.disabled,
-        style = RisoTheme.typography.supporting,
-        textAlign = TextAlign.Center,
-        maxLines = 1,
-    )
+private fun MonthDay(
+    date: LocalDate,
+    events: List<EventInstance>,
+    room: CellRoom,
+    board: Board,
+    onAction: (CalendarAction) -> Unit,
+) {
+    val state = board.state
+    val content: @Composable ColumnScope.() -> Unit = {
+        DayEvents(events = events, room = room, board = board, onAction = onAction)
+    }
+    Box(propagateMinConstraints = true) {
+        RisoDayCell(
+            date = date,
+            onClick = { onAction(Nav.Day(date)) },
+            selected = date == state.selectedDay,
+            today = date == state.today,
+            adjacent = YearMonth.from(date) != YearMonth.from(state.anchor),
+            content = content.takeIf { room.isBelowNumber },
+        )
+        if (!room.isBelowNumber) {
+            Marks(
+                events = board.fitting(events, room.marks),
+                board = board,
+                modifier = Modifier.wrapContentSize(Alignment.BottomCenter),
+                isFilled = date == state.selectedDay,
+            )
+        }
+    }
+}
+
+// The events there is room for. The open event always makes the cut, so the reader can see where it is.
+private fun Board.fitting(events: List<EventInstance>, limit: Int): List<EventInstance> {
+    val head = events.take(limit.coerceAtLeast(0))
+    val open = events.find(::isOpen)
+    return if (open == null || open in head || head.isEmpty()) head else head.dropLast(1) + open
+}
+
+@Composable
+private fun DayEvents(
+    events: List<EventInstance>,
+    room: CellRoom,
+    board: Board,
+    onAction: (CalendarAction) -> Unit,
+) {
+    val named = board.fitting(events, if (events.size <= room.lines) room.lines else room.lines - 1)
+    if (named.isEmpty()) {
+        Marks(board.fitting(events, room.marks), board, Modifier.fillMaxWidth())
+    } else {
+        named.forEach { event ->
+            val isOpen = board.isOpen(event)
+            EventLabel(
+                event = event,
+                board = board,
+                ink = if (isOpen) RisoTheme.colors.surface else RisoTheme.colors.content,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (isOpen) RisoTheme.colors.content else Color.Transparent)
+                    .risoClickable(role = Role.Button) { onAction(Pick.Open(event, isRevealed = false)) },
+            )
+        }
+        val hidden = events.size - named.size
+        if (hidden > 0) {
+            Text(stringResource(R.string.more, hidden), style = RisoTheme.typography.supporting, maxLines = 1)
+        }
+    }
+}
+
+// A cell too short for titles still shows which calendars have something on the day. The open event is reversed, and
+// so is everything on a filled day.
+@Composable
+private fun Marks(
+    events: List<EventInstance>,
+    board: Board,
+    modifier: Modifier = Modifier,
+    isFilled: Boolean = false,
+) {
+    val (ink, paper) = with(RisoTheme.colors) { if (isFilled) surface to content else content to surface }
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(CELL_PADDING, Alignment.CenterHorizontally)) {
+        events.forEach { event ->
+            val isOpen = board.isOpen(event)
+            CalendarMark(
+                look = board.look(event),
+                modifier = if (isOpen) Modifier.background(ink).padding(1.dp) else Modifier,
+                size = MARK_SIZE,
+                outline = if (isOpen) paper else ink,
+            )
+        }
+    }
+}
+
+/** An event's calendar mark and title in [ink], on one line that is cut off where it ends. */
+@Composable
+internal fun EventLabel(
+    event: EventInstance,
+    board: Board,
+    ink: Color,
+    modifier: Modifier = Modifier,
+    title: AnnotatedString = titleOf(event),
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(CELL_PADDING * 2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CalendarMark(board.look(event), size = MARK_SIZE, outline = ink)
+        Text(text = title, color = ink, style = RisoTheme.typography.supporting, maxLines = 1, softWrap = false)
+    }
 }

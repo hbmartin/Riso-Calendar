@@ -26,7 +26,7 @@ All code is in the `:app` module, under `app/src/main/kotlin/me/haroldmartin/ris
 | `editor` | The new event and edit event dialog with its pages for dates, times, time zone, repeat, calendar and reminders. |
 | `reminders` | The receiver that turns the calendar storage's reminder broadcasts into notifications. |
 | `widget` | The Agenda, Month and Today widgets, drawn with `RemoteViews`. |
-| `ui` | Small shared pieces: formats, the calendar mark, paged columns, the segmented toggle. |
+| `ui` | Small shared pieces: the theme, formats and the calendar mark. |
 
 Screens depend on `CalendarRepository`, never on the device's calendar storage. Tests and the debug **Sample calendar** use the in-memory `SampleCalendar` from the debug source set. A feature that needs new calendar data starts in the repository interface, then `DeviceCalendar` and `SampleCalendar`.
 
@@ -34,8 +34,8 @@ Screens depend on `CalendarRepository`, never on the device's calendar storage. 
 
 Keep these rules when changing the screens.
 
-1. Use `RisoTheme` typography, colors and spacing. `CalendarScreen` gives `RisoScaffold` one pane and divides it by the window's shape, so the layout also holds in split screen. Lists scroll through `PagedColumn`, which shows page buttons only when the content overflows.
-2. Give every calendar cue a second form besides color. Calendars have a shape mark, the selected day and the open event are framed or inverted, and unanswered invitations have a text label.
+1. Use `RisoTheme` typography, colors and spacing, and take controls from Riso Compose before drawing one here. `CalendarScreen` gives `RisoScaffold` the calendar and the side pane, side by side or stacked by the window's shape, so the layout also holds in split screen. Each pane scrolls itself. Lists use `RisoPagedScroll`, which shows page buttons only when the content overflows.
+2. Give every calendar cue a second form besides color. Calendars have a shape mark, the selected day is filled, the open event is framed or inverted, and unanswered invitations have a text label.
 3. Redraw only when something changed. The model reloads when the view moves, when an event opens, when the settings change, on resume, after it writes an event and when the calendar storage reports a change. Widgets redraw after a write or a settings change, when the storage reports a change and on one inexact alarm for the next event end or midnight. Nothing runs on a timer.
 4. Edit `app/src/main/res/drawable/press.xml` to replace the black foreground vector. The adaptive icon at `res/mipmap-anydpi/ic_launcher.xml` uses the same silhouette for its monochrome mask. Check a small icon on light, dark and themed launchers, including circular crops. Review `res/values/strings.xml`, application ID, license and privacy policy before distribution.
 
@@ -69,7 +69,7 @@ semgrep scan --error --config config/semgrep/android.yml --config config/semgrep
   .github/actions .github/workflows scripts/device.py
 ```
 
-Previews in `app/src/screenshotTest/kotlin/preview/Screens.kt` fix the day, the sample events, size, palette, locale and font scale. They cover Week, Month and Year in landscape and portrait, a 6-inch window, the event detail, the side pane's lists, the editor and its pages, the first-run screens, Ink, and double-size RTL. To accept an intentional change, run `./gradlew :app:updateDebugScreenshotTest`, inspect the images in `app/src/screenshotTestDebug/reference/` and commit them with the UI change. A screenshot plugin path encoding bug can cause `NoSuchFileException` in checkouts with non-ASCII characters in the absolute path. Use an ASCII checkout path for these tasks. Spaces in the path and Unicode in the app label work.
+Previews in `app/src/screenshotTest/kotlin/preview/Screens.kt` fix the day, the sample events, size, palette, locale and font scale. They cover Week, Month and Year in landscape and portrait, a 6-inch window, a phone, the event detail, the side pane's lists, a question, the editor and its pages, the first-run screens, Ink, and double-size RTL. To accept an intentional change, run `./gradlew :app:updateDebugScreenshotTest`, inspect the images in `app/src/screenshotTestDebug/reference/` and commit them with the UI change. A screenshot plugin path encoding bug can cause `NoSuchFileException` in checkouts with non-ASCII characters in the absolute path. Use an ASCII checkout path for these tasks. Spaces in the path and Unicode in the app label work.
 
 ## Maintain a generated project
 

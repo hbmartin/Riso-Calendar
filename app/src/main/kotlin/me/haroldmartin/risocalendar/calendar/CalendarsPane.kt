@@ -1,6 +1,7 @@
 package me.haroldmartin.risocalendar.calendar
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,25 +19,26 @@ import me.haroldmartin.riso.RisoCheckboxRow
 import me.haroldmartin.riso.RisoColorChoice
 import me.haroldmartin.riso.RisoColorChooser
 import me.haroldmartin.riso.RisoIconButton
+import me.haroldmartin.riso.RisoPagedScroll
 import me.haroldmartin.riso.RisoPickerAction
 import me.haroldmartin.riso.RisoPickerDialog
+import me.haroldmartin.riso.RisoSectionHeading
 import me.haroldmartin.riso.RisoTheme
 import me.haroldmartin.risocalendar.R
 import me.haroldmartin.risocalendar.data.CalendarInfo
 import me.haroldmartin.risocalendar.settings.colorOf
 import me.haroldmartin.risocalendar.ui.CalendarMark
-import me.haroldmartin.risocalendar.ui.PagedColumn
 
 private val SWATCH_SIZE = 22.dp
 
 /** The device's calendars by account. Each can be hidden and given one of the palette's colors. */
 @Composable
-internal fun CalendarsPane(board: Board, links: ScreenLinks, modifier: Modifier = Modifier) {
+internal fun ColumnScope.CalendarsPane(board: Board, links: ScreenLinks) {
     var coloring by rememberSaveable { mutableStateOf<Long?>(null) }
     val accounts = board.state.calendars.groupBy { it.accountName }
-    PagedColumn(paging = links.paging, modifier = modifier) {
+    RisoPagedScroll(modifier = Modifier.weight(1f), paging = links.paging) {
         accounts.forEach { (account, calendars) ->
-            PaneHeading(account.ifBlank { stringResource(R.string.on_device) })
+            RisoSectionHeading(account.ifBlank { stringResource(R.string.on_device) })
             calendars.forEach { calendar ->
                 CalendarLine(calendar = calendar, board = board, links = links, onColor = { coloring = calendar.id })
             }

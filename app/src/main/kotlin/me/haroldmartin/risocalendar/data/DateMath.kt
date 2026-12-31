@@ -9,7 +9,6 @@ import java.time.ZoneId
 import java.time.temporal.ChronoField
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
-import java.time.temporal.WeekFields
 
 internal const val DAYS_IN_WEEK = 7
 internal const val MINUTES_IN_DAY = 1440
@@ -29,12 +28,6 @@ internal fun monthGrid(month: YearMonth, weekStart: DayOfWeek): List<List<LocalD
     val last = month.atEndOfMonth().with(TemporalAdjusters.nextOrSame(weekStart.minus(1)))
     val count = ChronoUnit.DAYS.between(first, last).toInt() + 1
     return List(count) { offset -> first.plusDays(offset.toLong()) }.chunked(DAYS_IN_WEEK)
-}
-
-/** The week number of [day]: ISO numbering for Monday weeks, otherwise the week containing 1 January is week 1. */
-internal fun weekNumber(day: LocalDate, weekStart: DayOfWeek): Int {
-    val fields = if (weekStart == DayOfWeek.MONDAY) WeekFields.ISO else WeekFields.of(weekStart, 1)
-    return day.get(fields.weekOfWeekBasedYear())
 }
 
 /** A span of minutes after midnight within one day. The end is exclusive and at most [MINUTES_IN_DAY]. */

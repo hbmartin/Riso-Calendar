@@ -141,6 +141,7 @@
     <string name="ask_delete_scope">Delete which events?</string>
     <string name="ask_delete">Delete this event?</string>
     <string name="ask_discard">Discard your changes?</string>
+    <string name="no_undo">This cannot be undone.</string>
     <string name="discard">Discard</string>
     <string name="this_event">This event</string>
     <string name="all_events">All events</string>
@@ -175,17 +176,13 @@
     <string name="visibility">Visibility</string>
     <string name="description">Description</string>
     <string name="guest_email">Guest\'s email address</string>
-    <string name="add">Add</string>
+    <string name="not_an_email">Enter a full email address, such as name@example.com.</string>
     <string name="guests_hint">Invitations are sent by the calendar\'s account the next time it syncs.</string>
-    <string name="remove_guest">Remove %1$s</string>
     <string name="guests_can">Guests can</string>
     <string name="guests_modify">Change the event</string>
     <string name="guests_invite">Invite others</string>
     <string name="guests_see">See the guest list</string>
-    <string name="hour">Hour</string>
-    <string name="minutes_label">Minutes</string>
     <string name="find_city">Find a city or region</string>
-    <string name="zone_hint">Type part of a city or region to see more time zones.</string>
     <string name="repeat_kept">This schedule was set in another app. It is kept unless you choose a new one here.</string>
     <string name="repeats">Repeats</string>
     <string name="repeat_never">Never</string>

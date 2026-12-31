@@ -3,93 +3,78 @@ package me.haroldmartin.risocalendar.editor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import me.haroldmartin.riso.RisoSwitchRow
+import me.haroldmartin.riso.RisoTextField
 import me.haroldmartin.riso.RisoTheme
+import me.haroldmartin.riso.RisoValueRow
 import me.haroldmartin.risocalendar.R
 import me.haroldmartin.risocalendar.data.EditScope
-import me.haroldmartin.risocalendar.ui.CalendarMark
-import me.haroldmartin.risocalendar.ui.PagedColumn
+import me.haroldmartin.risocalendar.ui.CalendarName
 import java.time.LocalDateTime
 
 // The date gets more of the line than the time, because it is the longer text.
 private const val DATE_SHARE = 1.6f
 
-/** The first half of the form: what, on which calendar, when and where. A narrow dialog appends the rest. */
+/** The first half of the form: what, on which calendar, when and where. */
 @Composable
-internal fun EventPane(form: EditorForm, hasMore: Boolean, modifier: Modifier = Modifier) {
+internal fun ColumnScope.EventFields(form: EditorForm) {
     val draft = form.editor.draft
-    val problems = form.editor.problems()
-    val isOneOfSeries = form.editor.target?.scope == EditScope.ThisEvent
-    PagedColumn(
-        paging = form.paging,
-        modifier = modifier,
-        spacing = Arrangement.spacedBy(RisoTheme.spacing.medium),
-    ) {
-        DraftField(
-            initial = draft.title,
-            label = stringResource(R.string.title),
-            onText = form.typing { draft, text -> draft.copy(title = text) },
+    RisoTextField(
+        value = draft.title,
+        onValueChange = { text -> form.onChange { it.copy(title = text) } },
+        modifier = Modifier.fillMaxWidth(),
+        label = stringResource(R.string.title),
+        lineLimits = TextFieldLineLimits.SingleLine,
+    )
+    CalendarRow(form)
+    RisoSwitchRow(
+        checked = draft.isAllDay,
+        onCheckedChange = { isOn -> form.onChange { it.copy(isAllDay = isOn) } },
+    ) { Text(stringResource(R.string.all_day)) }
+    WhenRows(form)
+    // One occurrence split off from a series cannot repeat by itself.
+    if (form.editor.target?.scope != EditScope.ThisEvent) {
+        RisoValueRow(
+            label = stringResource(R.string.repeat),
+            value = repeatLabel(draft.repeat, form.board.formats),
+            onClick = { form.onPage(EditorPage.Repeat) },
         )
-        CalendarRow(form)
-        RisoSwitchRow(
-            checked = draft.isAllDay,
-            onCheckedChange = { isOn -> form.onChange { it.copy(isAllDay = isOn) } },
-        ) { Text(stringResource(R.string.all_day)) }
-        WhenRows(form, problems)
-        // One occurrence split off from a series cannot repeat by itself.
-        if (!isOneOfSeries) {
-            FieldRow(
-                label = stringResource(R.string.repeat),
-                value = repeatLabel(draft.repeat, form.board.formats),
-                onClick = { form.onPage(EditorPage.Repeat) },
-            )
-            // Said here too, because this is where Save is and the repeat has a page of its own.
-            if (Problem.RepeatEndsBeforeStart in problems) {
-                ProblemText(R.string.problem_repeat_ends_first)
-            }
-        }
-        DraftField(
-            initial = draft.location,
-            label = stringResource(R.string.location),
-            onText = form.typing { draft, text -> draft.copy(location = text) },
-        )
-        if (hasMore) MoreFields(form)
+        // Said here too, because this is where Save is and the repeat has a page of its own.
+        ProblemText(Problem.RepeatEndsBeforeStart, form)
     }
+    RisoTextField(
+        value = draft.location,
+        onValueChange = { text -> form.onChange { it.copy(location = text) } },
+        modifier = Modifier.fillMaxWidth(),
+        label = stringResource(R.string.location),
+        lineLimits = TextFieldLineLimits.SingleLine,
+    )
 }
 
 // A new event can go to any calendar that takes events. An existing event stays where it is.
 @Composable
 private fun CalendarRow(form: EditorForm, modifier: Modifier = Modifier) {
-    val draft = form.editor.draft
-    val writable = form.board.state.calendars.filter { it.isWritable }
-    val look = form.board.looks[draft.calendarId]
-    val isChoosable = form.editor.target == null && writable.size > 1
-    if (isChoosable) {
-        FieldRow(
+    val look = form.board.looks[form.editor.draft.calendarId]
+    if (form.editor.target == null && form.board.state.calendars.count { it.isWritable } > 1) {
+        RisoValueRow(
             label = stringResource(R.string.calendar),
             value = look?.name.orEmpty(),
             onClick = { form.onPage(EditorPage.Calendar) },
             modifier = modifier,
         )
-    } else {
-        Row(
-            modifier = modifier,
-            horizontalArrangement = Arrangement.spacedBy(RisoTheme.spacing.small),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (look != null) CalendarMark(look)
-            Text(look?.name.orEmpty())
-        }
+    } else if (look != null) {
+        CalendarName(look, modifier)
     }
 }
 
 @Composable
-private fun ColumnScope.WhenRows(form: EditorForm, problems: Set<Problem>) {
+private fun ColumnScope.WhenRows(form: EditorForm) {
     val draft = form.editor.draft
     WhenRow(
         label = stringResource(R.string.starts),
@@ -103,12 +88,12 @@ private fun ColumnScope.WhenRows(form: EditorForm, problems: Set<Problem>) {
         form = form,
         pages = EditorPage.EndDate to EditorPage.EndTime,
     )
-    if (Problem.EndsBeforeStart in problems) ProblemText(R.string.problem_ends_first)
-    if (Problem.StartSkipped in problems) ProblemText(R.string.problem_start_skipped)
+    ProblemText(Problem.EndsBeforeStart, form)
+    ProblemText(Problem.StartSkipped, form)
     if (!draft.isAllDay) {
-        FieldRow(
+        RisoValueRow(
             label = stringResource(R.string.time_zone),
-            value = zoneLabel(draft.zone.id, form),
+            value = zoneLabel(draft.zone.id, form.board),
             onClick = { form.onPage(EditorPage.Zone) },
         )
     }
@@ -125,14 +110,14 @@ private fun WhenRow(
 ) {
     val formats = form.board.formats
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(RisoTheme.spacing.small)) {
-        FieldRow(
+        RisoValueRow(
             label = label,
             value = formats.full.format(moment),
             onClick = { form.onPage(pages.first) },
             modifier = Modifier.weight(DATE_SHARE),
         )
         if (!form.editor.draft.isAllDay) {
-            FieldRow(
+            RisoValueRow(
                 label = stringResource(R.string.time),
                 value = formats.time.format(moment),
                 onClick = { form.onPage(pages.second) },
@@ -140,4 +125,15 @@ private fun WhenRow(
             )
         }
     }
+}
+
+/** Why the draft cannot be saved, next to the field that causes it. It says nothing without the [problem]. */
+@Composable
+internal fun ProblemText(problem: Problem, form: EditorForm, modifier: Modifier = Modifier) {
+    val message = when (problem) {
+        Problem.EndsBeforeStart -> R.string.problem_ends_first
+        Problem.StartSkipped -> R.string.problem_start_skipped
+        Problem.RepeatEndsBeforeStart -> R.string.problem_repeat_ends_first
+    }
+    if (problem in form.editor.problems()) Text(stringResource(message), modifier, style = RisoTheme.typography.label)
 }

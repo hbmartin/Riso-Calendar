@@ -1,42 +1,28 @@
 package me.haroldmartin.risocalendar.editor
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import me.haroldmartin.riso.RisoCheckboxRow
-import me.haroldmartin.riso.RisoRadioRow
-import me.haroldmartin.riso.RisoTheme
+import me.haroldmartin.riso.RisoPagedScroll
+import me.haroldmartin.riso.RisoRadioGroup
 import me.haroldmartin.risocalendar.settings.REMINDER_CHOICES
-import me.haroldmartin.risocalendar.ui.CalendarMark
-import me.haroldmartin.risocalendar.ui.PagedColumn
+import me.haroldmartin.risocalendar.ui.CalendarName
 import me.haroldmartin.risocalendar.ui.reminderLabel
 
 /** The calendars that take new events. Choosing one turns back to the form. */
 @Composable
 internal fun CalendarPage(form: EditorForm, modifier: Modifier = Modifier) {
-    val writable = form.board.state.calendars.filter { it.isWritable }
-    PagedColumn(paging = form.paging, modifier = modifier) {
-        writable.forEach { calendar ->
-            val look = form.board.looks[calendar.id]
-            RisoRadioRow(
-                selected = calendar.id == form.editor.draft.calendarId,
-                onClick = {
-                    form.onChange { it.copy(calendarId = calendar.id) }
-                    form.onPage(EditorPage.Form)
-                },
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(RisoTheme.spacing.small),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (look != null) CalendarMark(look)
-                    Text(calendar.name)
-                }
-            }
-        }
+    val calendars = form.board.state.calendars
+    FormScroll(form, modifier) {
+        RisoRadioGroup(
+            options = calendars.filter { it.isWritable }.map { it.id },
+            selected = form.editor.draft.calendarId,
+            onSelectionChange = { id ->
+                form.onChange { it.copy(calendarId = id) }
+                form.onPage(EditorPage.Form)
+            },
+        ) { id -> form.board.looks[id]?.let { CalendarName(it) } }
     }
 }
 
@@ -52,7 +38,7 @@ internal fun reminderChoices(opened: List<Int>, chosen: List<Int>): List<Int> =
 internal fun RemindersPage(form: EditorForm, modifier: Modifier = Modifier) {
     val set = form.editor.draft.reminders
     val choices = reminderChoices(opened = form.editor.original.reminders, chosen = set)
-    PagedColumn(paging = form.paging, modifier = modifier) {
+    RisoPagedScroll(modifier = modifier, paging = form.paging) {
         choices.forEach { minutes ->
             RisoCheckboxRow(
                 checked = minutes in set,

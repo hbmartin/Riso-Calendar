@@ -6,8 +6,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import me.haroldmartin.riso.RisoActionRow
+import me.haroldmartin.riso.RisoBanner
 import me.haroldmartin.riso.RisoButton
+import me.haroldmartin.riso.RisoGlyphKind
 import me.haroldmartin.riso.RisoRadioGroup
+import me.haroldmartin.riso.RisoSectionHeading
 import me.haroldmartin.riso.RisoSwitchRow
 import me.haroldmartin.riso.RisoTheme
 import me.haroldmartin.risocalendar.R
@@ -17,7 +20,6 @@ internal fun SettingsScreen(
     state: SettingsState,
     onUpdate: (SettingsEdit) -> Unit,
     onRetry: () -> Unit,
-    onBack: () -> Unit,
     extras: SettingsExtras = SettingsExtras(),
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(RisoTheme.spacing.medium)) {
@@ -26,14 +28,13 @@ internal fun SettingsScreen(
         val hasWriteError = state.status == Status.WriteError || state.status == Status.RetryingWrite
         val isEnabled = state.status != Status.Loading && !hasReadError
         val settings = state.settings
-        RisoButton(onClick = onBack) { Text(stringResource(R.string.back)) }
-        Text(stringResource(R.string.settings), style = RisoTheme.typography.title)
         if (hasReadError || hasWriteError) {
             val error = if (hasReadError) R.string.read_error else R.string.write_error
-            Text(stringResource(error))
-            RisoButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+            RisoBanner(message = stringResource(error), glyph = RisoGlyphKind.Error) {
+                RisoButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+            }
         }
-        Text(stringResource(R.string.theme), style = RisoTheme.typography.label)
+        RisoSectionHeading(stringResource(R.string.theme))
         RisoRadioGroup(
             options = ThemeChoice.entries,
             selected = settings.theme,

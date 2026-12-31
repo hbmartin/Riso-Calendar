@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import me.haroldmartin.riso.RisoLink
 import me.haroldmartin.riso.RisoOptionGroup
+import me.haroldmartin.riso.RisoSectionHeading
 import me.haroldmartin.riso.RisoSwitchRow
 import me.haroldmartin.riso.RisoTheme
 import me.haroldmartin.risocalendar.R
@@ -27,7 +28,7 @@ internal fun EventSettings(
     onEdit: ((EventDefaults) -> EventDefaults) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(RisoTheme.spacing.medium)) {
-        Text(stringResource(R.string.events_section), style = RisoTheme.typography.title)
+        RisoSectionHeading(stringResource(R.string.events_section))
         val writable = extras.calendars.filter { it.isWritable }
         if (writable.isNotEmpty()) {
             val choices = listOf(stringResource(R.string.automatic) to null) + writable.map { it.name to it.id }
@@ -53,7 +54,7 @@ internal fun EventSettings(
             enabled = isEnabled,
             label = stringResource(R.string.default_reminder),
         ) { choice -> reminderLabel(choice) }
-        Text(stringResource(R.string.reminders_section), style = RisoTheme.typography.title)
+        RisoSectionHeading(stringResource(R.string.reminders_section))
         RisoSwitchRow(
             checked = defaults.isNotifying,
             onCheckedChange = { checked ->

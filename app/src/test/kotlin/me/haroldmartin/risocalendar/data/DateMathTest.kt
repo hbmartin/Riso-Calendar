@@ -59,13 +59,6 @@ class DateMathTest {
     }
 
     @Test
-    fun weekNumbersFollowTheWeekStart() {
-        assertEquals(53, weekNumber(LocalDate.of(2026, 12, 29), DayOfWeek.MONDAY))
-        assertEquals(1, weekNumber(LocalDate.of(2026, 12, 29), DayOfWeek.SUNDAY))
-        assertEquals(1, weekNumber(LocalDate.of(2027, 1, 4), DayOfWeek.MONDAY))
-    }
-
-    @Test
     fun allDayEventsStayOnTheirOwnDays() {
         val day = LocalDate.of(2026, 12, 29)
         val allDay = event(day.atStartOfDay(), day.plusDays(1).atStartOfDay(), allDay = true)

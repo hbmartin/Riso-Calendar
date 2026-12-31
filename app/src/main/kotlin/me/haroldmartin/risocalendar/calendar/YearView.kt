@@ -1,85 +1,91 @@
 package me.haroldmartin.risocalendar.calendar
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import me.haroldmartin.riso.RisoMonthGrid
 import me.haroldmartin.riso.RisoTheme
+import me.haroldmartin.riso.risoClickable
 import me.haroldmartin.risocalendar.R
-import me.haroldmartin.risocalendar.data.DAYS_IN_WEEK
-import me.haroldmartin.risocalendar.data.monthGrid
-import me.haroldmartin.risocalendar.ui.tappable
 import java.time.LocalDate
 import java.time.Month
 import java.time.YearMonth
-import java.time.format.TextStyle
+import java.time.format.TextStyle as NameStyle
 
 private const val WIDE_COLUMNS = 4
 private const val TALL_COLUMNS = 3
-private const val MAX_WEEKS = 6
-private const val MEASURED_LABELS = 96
 private const val TEXT_SHARE = 0.72f
-private val MAX_DIGIT_SIZE = 14.sp
+private const val MAX_DIGIT_SIZE = 14f
 
-/** What every small month draws with: the text measurer, the two inks and the days that have events. */
-internal data class YearPaint(
-    val measurer: TextMeasurer,
-    val ink: Color,
-    val paper: Color,
-    val busy: Set<LocalDate>,
-    val today: LocalDate,
-)
+// Narrower months abbreviate their names.
+private val FULL_NAME_WIDTH = 92.dp
+
+// How the small months print: the days' text and whether there is room for full names.
+private data class SmallPrint(val digits: TextStyle, val names: NameStyle)
 
 /** Twelve small months. Days with events are bold and underlined; tapping a month opens it. */
 @Composable
 internal fun YearView(board: Board, onAction: (CalendarAction) -> Unit, modifier: Modifier = Modifier) {
     val year = board.state.anchor.year
     val busy = remember(board.events, year, board.state.zone) {
-        val first = LocalDate.of(year, Month.JANUARY, 1)
-        board.eventsByDay(first, first.withDayOfYear(first.lengthOfYear())).keys
+        board.eventsByDay(
+            first = YearMonth.of(year, Month.JANUARY).atDay(1),
+            last = YearMonth.of(year, Month.DECEMBER).atEndOfMonth(),
+        ).keys
     }
-    val paint = YearPaint(
-        measurer = rememberTextMeasurer(cacheSize = MEASURED_LABELS),
-        ink = RisoTheme.colors.content,
-        paper = RisoTheme.colors.background,
-        busy = busy,
-        today = board.state.today,
-    )
-    BoxWithConstraints(modifier) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
         val columns = if (maxWidth > maxHeight) WIDE_COLUMNS else TALL_COLUMNS
-        Column(verticalArrangement = Arrangement.spacedBy(RisoTheme.spacing.small)) {
-            Month.entries.chunked(columns).forEach { months ->
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(RisoTheme.spacing.medium)) {
+        val rows = Month.entries.chunked(columns)
+        val gap = RisoTheme.spacing.small
+        val gutter = RisoTheme.spacing.medium
+        val monthWidth = (maxWidth + gutter) / columns - gutter
+        val hasFullNames = monthWidth >= FULL_NAME_WIDTH * LocalDensity.current.fontScale
+        val names = if (hasFullNames) NameStyle.FULL_STANDALONE else NameStyle.SHORT_STANDALONE
+        // The digits are as large as a week's share of the height allows.
+        val print = with(LocalDensity.current) {
+            val name = RisoTheme.typography.label.lineHeight.toDp()
+            val week = ((maxHeight + gap) / rows.size - gap - name) / WEEKS_SHOWN
+            val digits = TextStyle(
+                fontSize = (week * TEXT_SHARE).toSp().value.coerceIn(1f, MAX_DIGIT_SIZE).sp,
+                lineHeight = week.toSp(),
+                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+                textAlign = TextAlign.Center,
+            )
+            SmallPrint(digits, names)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            rows.forEach { months ->
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(gutter)) {
                     months.forEach { month ->
                         SmallMonth(
                             month = YearMonth.of(year, month),
-                            paint = paint,
+                            busy = busy,
+                            print = print,
                             board = board,
-                            onAction = onAction,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            modifier = Modifier.weight(1f).fillMaxHeight().risoClickable(role = Role.Button) {
+                                onAction(Nav.Month(YearMonth.of(year, month)))
+                            },
                         )
                     }
                 }
@@ -88,64 +94,45 @@ internal fun YearView(board: Board, onAction: (CalendarAction) -> Unit, modifier
     }
 }
 
+// Today is printed in reverse. A day with events is bold and underlined, which shows without color.
 @Composable
 private fun SmallMonth(
     month: YearMonth,
-    paint: YearPaint,
+    busy: Set<LocalDate>,
+    print: SmallPrint,
     board: Board,
-    onAction: (CalendarAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val weeks = remember(month, board.weekStart) { monthGrid(month, board.weekStart) }
-    val name = month.month.getDisplayName(TextStyle.FULL_STANDALONE, board.formats.locale)
-    val busyDays = paint.busy.count { YearMonth.from(it) == month }
+    val colors = RisoTheme.colors
+    val today = board.state.today
+    val locale = board.formats.locale
+    val name = month.month.getDisplayName(NameStyle.FULL_STANDALONE, locale)
+    val busyDays = busy.count { YearMonth.from(it) == month }
     val summary = pluralStringResource(R.plurals.busy_days, busyDays, name, busyDays)
-    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val isCurrent = YearMonth.from(paint.today) == month
-    Column(
-        modifier = modifier
-            // The tap comes first: what follows replaces the content's descriptions and would take the tap with them.
-            .tappable { onAction(Nav.Month(month)) }
-            .clearAndSetSemantics { contentDescription = summary },
-    ) {
+    Column(modifier.clearAndSetSemantics { contentDescription = summary }) {
         Text(
-            text = name,
-            style = RisoTheme.typography.label.copy(
-                textDecoration = if (isCurrent) TextDecoration.Underline else TextDecoration.None,
-            ),
+            text = month.month.getDisplayName(print.names, locale),
+            textDecoration = TextDecoration.Underline.takeIf { YearMonth.from(today) == month },
+            style = RisoTheme.typography.label,
             maxLines = 1,
         )
-        Canvas(Modifier.weight(1f).fillMaxWidth()) {
-            drawMonth(weeks = weeks, month = month, paint = paint, isRtl = isRtl)
+        RisoMonthGrid(
+            month = month,
+            modifier = Modifier.weight(1f),
+            firstDayOfWeek = board.weekStart,
+            showWeekdayNames = false,
+        ) { day ->
+            val isBusy = day in busy
+            Text(
+                text = day.dayOfMonth.toString(),
+                modifier = Modifier.background(if (day == today) colors.content else Color.Transparent),
+                color = if (day == today) colors.surface else colors.content,
+                fontWeight = FontWeight.Bold.takeIf { isBusy },
+                textDecoration = TextDecoration.Underline.takeIf { isBusy },
+                softWrap = false,
+                maxLines = 1,
+                style = print.digits,
+            )
         }
     }
-}
-
-private fun DrawScope.drawMonth(weeks: List<List<LocalDate>>, month: YearMonth, paint: YearPaint, isRtl: Boolean) {
-    val cell = Size(size.width / DAYS_IN_WEEK, size.height / MAX_WEEKS)
-    weeks.forEachIndexed { row, week ->
-        week.forEachIndexed { column, day ->
-            val x = (if (isRtl) DAYS_IN_WEEK - 1 - column else column) * cell.width
-            if (YearMonth.from(day) == month) drawDay(day, Rect(Offset(x, row * cell.height), cell), paint)
-        }
-    }
-}
-
-// Today is printed in reverse. A day with events is bold and underlined, which shows without color.
-private fun DrawScope.drawDay(day: LocalDate, cell: Rect, paint: YearPaint) {
-    val fitted = (cell.height * TEXT_SHARE).toSp()
-    val isToday = day == paint.today
-    val isBusy = day in paint.busy
-    val label = paint.measurer.measure(
-        text = day.dayOfMonth.toString(),
-        style = androidx.compose.ui.text.TextStyle(
-            color = if (isToday) paint.paper else paint.ink,
-            fontSize = if (fitted < MAX_DIGIT_SIZE) fitted else MAX_DIGIT_SIZE,
-            fontWeight = if (isBusy) FontWeight.Bold else FontWeight.Normal,
-            textDecoration = if (isBusy) TextDecoration.Underline else TextDecoration.None,
-        ),
-    )
-    if (isToday) drawRect(color = paint.ink, topLeft = cell.topLeft, size = cell.size)
-    val inset = Offset((cell.width - label.size.width) / 2, (cell.height - label.size.height) / 2)
-    drawText(label, topLeft = cell.topLeft + inset)
 }

@@ -10,6 +10,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -25,6 +28,7 @@ import me.haroldmartin.risocalendar.R
 @Composable
 internal fun UpdateSettings(extras: SettingsExtras) {
     var isBrowserMissing by rememberSaveable { mutableStateOf(false) }
+    val input = LocalInputModeManager.current
     Column(verticalArrangement = Arrangement.spacedBy(RisoTheme.spacing.medium)) {
         Text(stringResource(R.string.updates_section), style = RisoTheme.typography.title)
         if (extras.version.isNotBlank()) Text(stringResource(R.string.installed_version, extras.version))
@@ -37,7 +41,8 @@ internal fun UpdateSettings(extras: SettingsExtras) {
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
-        SelectionContainer {
+        // A long press selects the address. Keys skip it, because it would take focus without showing it.
+        SelectionContainer(Modifier.focusProperties { canFocus = input.inputMode == InputMode.Touch }) {
             Text(
                 text = stringResource(R.string.updates_hint, stringResource(R.string.releases_address)),
                 style = RisoTheme.typography.supporting,

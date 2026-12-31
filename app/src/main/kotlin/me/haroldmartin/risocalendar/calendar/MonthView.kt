@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,6 +16,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -24,7 +29,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import me.haroldmartin.riso.RisoDayCell
 import me.haroldmartin.riso.RisoMonthGrid
@@ -47,18 +53,16 @@ private val MARK_SIZE = 9.dp
 private val OPEN_FRAME = 1.dp
 private const val MAX_MARKS = 5
 
-// What a day cell keeps above and below its number and its content, and at their sides.
+// What a day cell keeps above and below its number and its content.
 private val CELL_FRAME = 14.dp
-private val CELL_SIDES = 6.dp
 
 // How much taller than its number a cell has to be for marks along its lower edge to leave the digits clear.
 private val EDGE_ROOM = 10.dp
 
 private enum class MarkPlace { BelowNumber, LowerEdge, BesideNumber }
 
-// What fits in a cell with its number: titles by their lines, or else marks. They cover the digits only in a cell too
-// small to show them anywhere else.
-private data class CellRoom(val lines: Int, val markWidth: Dp, val place: MarkPlace, val besideNumber: Dp)
+// What fits in a cell with its number, which is [numberWidth] pixels wide: titles by their lines, or else marks.
+private data class CellRoom(val lines: Int, val place: MarkPlace, val numberWidth: Int)
 
 /** A month as whole weeks, each day naming as many of its events as fit. */
 @Composable
@@ -74,34 +78,25 @@ internal fun MonthView(board: Board, onAction: (CalendarAction) -> Unit, modifie
     BoxWithConstraints(modifier.fillMaxSize()) {
         val type = RisoTheme.typography
         val number = rememberTextMeasurer().measure("00", type.label.copy(fontWeight = FontWeight.Bold))
-        val (numberWidth, numberHeight, lineHeight) = with(LocalDensity.current) {
-            Triple(number.size.width.toDp(), type.label.lineHeight.toDp(), type.supporting.lineHeight.toDp())
+        val (numberHeight, lineHeight) = with(LocalDensity.current) {
+            type.label.lineHeight.toDp() to type.supporting.lineHeight.toDp()
         }
-        // The weeks share what the weekday names leave of the height. The days share the width with any week numbers,
-        // in whole pixels.
+        // The weeks share what the weekday names leave of the height.
         val height = (maxHeight - lineHeight) / WEEKS_SHOWN - numberHeight - CELL_FRAME
-        val isNumbered = board.settings.view.isWeekNumberShown
-        val columns = if (isNumbered) DAYS_IN_WEEK + 1 else DAYS_IN_WEEK
-        val width = with(LocalDensity.current) { (constraints.maxWidth / columns).toDp() }
-        // The number stands in the middle, so half of what it leaves is beside it.
-        val beside = (width - numberWidth) / 2
-        val gap = (beside - MARK_SIZE).coerceIn(0.dp, CELL_PADDING)
-        val (place, markWidth) = when {
-            height >= MARK_SIZE -> MarkPlace.BelowNumber to width - CELL_SIDES
-            height + CELL_FRAME < EDGE_ROOM && beside >= MARK_SIZE -> MarkPlace.BesideNumber to beside - gap
-            else -> MarkPlace.LowerEdge to width
-        }
         val room = CellRoom(
             lines = (height / lineHeight).toInt(),
-            markWidth = markWidth,
-            place = place,
-            besideNumber = width - beside + gap,
+            place = when {
+                height >= MARK_SIZE -> MarkPlace.BelowNumber
+                height + CELL_FRAME >= EDGE_ROOM -> MarkPlace.LowerEdge
+                else -> MarkPlace.BesideNumber
+            },
+            numberWidth = number.size.width,
         )
         RisoMonthGrid(
             month = month,
             modifier = Modifier.fillMaxSize().selectableGroup(),
             firstDayOfWeek = board.weekStart,
-            showWeekNumbers = isNumbered,
+            showWeekNumbers = board.settings.view.isWeekNumberShown,
             showAdjacentDays = true,
         ) { date ->
             MonthDay(
@@ -137,16 +132,7 @@ private fun MonthDay(
             content = content.takeIf { room.place == MarkPlace.BelowNumber },
         )
         if (room.place != MarkPlace.BelowNumber) {
-            Marks(
-                events = board.marked(events, room.markWidth),
-                board = board,
-                modifier = if (room.place == MarkPlace.LowerEdge) {
-                    Modifier.wrapContentSize(Alignment.BottomCenter)
-                } else {
-                    Modifier.wrapContentSize(Alignment.CenterStart).padding(start = room.besideNumber)
-                },
-                isFilled = date == state.selectedDay,
-            )
+            Marks(events = events, room = room, board = board, isFilled = date == state.selectedDay)
         }
     }
 }
@@ -158,14 +144,6 @@ private fun Board.fitting(events: List<EventInstance>, limit: Int): List<EventIn
     return if (open == null || open in head || head.isEmpty()) head else head.dropLast(1) + open
 }
 
-// The events whose marks fit side by side in [width]. The open event's mark also needs its frame.
-private fun Board.marked(events: List<EventInstance>, width: Dp): List<EventInstance> {
-    val free = if (events.any(::isOpen)) width - OPEN_FRAME * 2 else width
-    // There is one gap fewer than there are marks.
-    val count = ((free + CELL_PADDING) / (MARK_SIZE + CELL_PADDING)).toInt()
-    return fitting(events, count.coerceIn(1, MAX_MARKS))
-}
-
 @Composable
 private fun DayEvents(
     events: List<EventInstance>,
@@ -175,7 +153,7 @@ private fun DayEvents(
 ) {
     val named = board.fitting(events, if (events.size <= room.lines) room.lines else room.lines - 1)
     if (named.isEmpty()) {
-        Marks(board.marked(events, room.markWidth), board, Modifier.fillMaxWidth())
+        Marks(events = events, room = room, board = board, modifier = Modifier.fillMaxWidth())
     } else {
         named.forEach { event ->
             val isOpen = board.isOpen(event)
@@ -201,27 +179,63 @@ private fun DayEvents(
 @Composable
 private fun Marks(
     events: List<EventInstance>,
+    room: CellRoom,
     board: Board,
     modifier: Modifier = Modifier,
     isFilled: Boolean = false,
 ) {
+    if (events.isEmpty()) return
     val (ink, paper) = with(RisoTheme.colors) { if (isFilled) surface to content else content to surface }
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(CELL_PADDING, Alignment.CenterHorizontally)) {
-        events.forEach { event ->
-            val isOpen = board.isOpen(event)
-            CalendarMark(
-                look = board.look(event),
-                modifier = if (isOpen) {
-                    Modifier.background(ink).padding(OPEN_FRAME).testTag(TAG_OPEN_MARK)
-                } else {
-                    Modifier.testTag(TAG_MARK)
-                },
-                size = MARK_SIZE,
-                outline = if (isOpen) paper else ink,
-            )
+    val shown = board.fitting(events, MAX_MARKS)
+    Layout(
+        content = {
+            shown.forEach { event ->
+                val isOpen = board.isOpen(event)
+                CalendarMark(
+                    look = board.look(event),
+                    modifier = if (isOpen) {
+                        Modifier.background(ink).padding(OPEN_FRAME).testTag(TAG_OPEN_MARK)
+                    } else {
+                        Modifier.testTag(TAG_MARK)
+                    },
+                    size = MARK_SIZE,
+                    outline = if (isOpen) paper else ink,
+                )
+            }
+        },
+        modifier = modifier,
+        measurePolicy = MarksMeasurePolicy(room = room, open = shown.indexOfFirst(board::isOpen)),
+    )
+}
+
+// As many marks in a row as the day has pixels for, always with the one at [open]. Only here is the day's width known:
+// the week numbers take what their text needs, and every mark and gap is rounded by itself.
+private data class MarksMeasurePolicy(val room: CellRoom, val open: Int) : MeasurePolicy {
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        // The number stands in the middle, so half of what it leaves is beside it.
+        val beside = (constraints.maxWidth - room.numberWidth) / 2
+        val isBeside = room.place == MarkPlace.BesideNumber && beside >= MARK_SIZE.roundToPx()
+        val width = if (isBeside) beside else constraints.maxWidth
+        val gap = CELL_PADDING.roundToPx()
+        val marks = measurables.map { it.measure(Constraints(maxWidth = width, maxHeight = constraints.maxHeight)) }
+        val row = (marks.size downTo 1)
+            .map { count -> if (open < count) marks.take(count) else marks.take(count - 1) + marks[open] }
+            .find { it.rowWidth(gap) <= width }
+            ?: listOf(marks[open.coerceAtLeast(0)])
+        val free = width - row.rowWidth(gap)
+        val rowHeight = row.maxOf { it.height }
+        val height = constraints.constrainHeight(rowHeight)
+        val top = if (isBeside) (height - rowHeight) / 2 else height - rowHeight
+        return layout(constraints.maxWidth, height) {
+            row.fold(if (isBeside) constraints.maxWidth - width + minOf(free, gap) else free / 2) { start, mark ->
+                mark.placeRelative(x = start, y = top)
+                start + mark.width + gap
+            }
         }
     }
 }
+
+private fun List<Placeable>.rowWidth(gap: Int): Int = sumOf { it.width } + gap * (size - 1)
 
 /** An event's calendar mark and title in [ink], on one line that is cut off where it ends. */
 @Composable

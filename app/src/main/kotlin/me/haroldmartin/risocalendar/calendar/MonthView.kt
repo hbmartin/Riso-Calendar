@@ -18,9 +18,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import me.haroldmartin.riso.RisoDayCell
@@ -43,15 +46,17 @@ internal const val WEEKS_SHOWN = 6
 private val MARK_SIZE = 9.dp
 private const val MAX_MARKS = 5
 
-// What a day cell keeps around its number and its content.
+// What a day cell keeps above and below its number and its content, and at their sides.
 private val CELL_FRAME = 14.dp
+private val CELL_SIDES = 6.dp
 
 // How much taller than its number a cell has to be for marks along its lower edge to leave the digits clear.
 private val EDGE_ROOM = 10.dp
 
 private enum class MarkPlace { BelowNumber, LowerEdge, BesideNumber }
 
-// What fits in a cell with its number: titles by their lines, or else marks, wherever they cover no digits.
+// What fits in a cell with its number: titles by their lines, or else marks. They cover the digits only in a cell too
+// small to show them anywhere else.
 private data class CellRoom(val lines: Int, val marks: Int, val place: MarkPlace, val besideNumber: Dp)
 
 /** A month as whole weeks, each day naming as many of its events as fit. */
@@ -67,26 +72,28 @@ internal fun MonthView(board: Board, onAction: (CalendarAction) -> Unit, modifie
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val type = RisoTheme.typography
-        val (numberHeight, lineHeight) = with(LocalDensity.current) {
-            type.label.lineHeight.toDp() to type.supporting.lineHeight.toDp()
+        val number = rememberTextMeasurer().measure("00", type.label.copy(fontWeight = FontWeight.Bold))
+        val (numberWidth, numberHeight, lineHeight) = with(LocalDensity.current) {
+            Triple(number.size.width.toDp(), type.label.lineHeight.toDp(), type.supporting.lineHeight.toDp())
         }
-        // The weeks share what the weekday names leave of the height. The days share the width with any week numbers.
+        // The weeks share what the weekday names leave of the height. The days share the width with any week numbers,
+        // in whole pixels.
         val height = (maxHeight - lineHeight) / WEEKS_SHOWN - numberHeight - CELL_FRAME
         val isNumbered = board.settings.view.isWeekNumberShown
-        val width = maxWidth / (if (isNumbered) DAYS_IN_WEEK + 1 else DAYS_IN_WEEK)
-        val place = when {
-            height >= MARK_SIZE -> MarkPlace.BelowNumber
-            height + CELL_FRAME >= EDGE_ROOM -> MarkPlace.LowerEdge
-            else -> MarkPlace.BesideNumber
+        val columns = if (isNumbered) DAYS_IN_WEEK + 1 else DAYS_IN_WEEK
+        val width = with(LocalDensity.current) { (constraints.maxWidth / columns).toDp() }
+        // The number stands in the middle, so half of what it leaves is beside it.
+        val beside = (width - numberWidth) / 2
+        val (place, markWidth) = when {
+            height >= MARK_SIZE -> MarkPlace.BelowNumber to width - CELL_SIDES
+            height + CELL_FRAME < EDGE_ROOM && beside >= MARK_SIZE -> MarkPlace.BesideNumber to beside
+            else -> MarkPlace.LowerEdge to width
         }
-        // The number stands in the middle, in about as much width as its line has height.
-        val besideNumber = (width + numberHeight) / 2
-        val markWidth = if (place == MarkPlace.BesideNumber) width - besideNumber else width
         val room = CellRoom(
             lines = (height / lineHeight).toInt(),
             marks = (markWidth / (MARK_SIZE + CELL_PADDING)).toInt().coerceIn(1, MAX_MARKS),
             place = place,
-            besideNumber = besideNumber,
+            besideNumber = width - beside + (beside - MARK_SIZE).coerceIn(0.dp, CELL_PADDING),
         )
         RisoMonthGrid(
             month = month,
@@ -194,7 +201,7 @@ private fun Marks(
             val isOpen = board.isOpen(event)
             CalendarMark(
                 look = board.look(event),
-                modifier = if (isOpen) Modifier.background(ink).padding(1.dp) else Modifier,
+                modifier = (if (isOpen) Modifier.background(ink).padding(1.dp) else Modifier).testTag(TAG_MARK),
                 size = MARK_SIZE,
                 outline = if (isOpen) paper else ink,
             )

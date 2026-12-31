@@ -80,9 +80,13 @@ Switch it off again with `gh variable delete ENABLE_RELEASES`. Tags you push aft
 2. Pushing the tag starts the workflow automatically (alongside the tag's CI and emulator checks). It checks that the tag matches `versionName`, builds and inspects the unsigned APK, and pauses for approval. Nothing is published to GitHub Releases yet.
 3. Review the exact tagged commit, the build result and the tag's CI and emulator results, then approve the `signing` environment. Approval authorizes signing **and publication**. The workflow signs the APK, creates the GitHub release with auto-generated notes (as a pre-release for suffixed tags such as `v0.2.0-rc.1`), and attaches the signed APK and its `.sha256` file. You can edit the release notes on GitHub afterward.
 
+Always start with the tag, never from the **Releases** page. A release you publish there is public at once without an APK, and the workflow then fails at its last step because the release already exists. If that happens, delete the release, keep the tag and choose **Re-run failed jobs**.
+
 The build job has no key. The isolated signing job takes the unsigned APK and its SHA-256 from that build, runs no Gradle tasks, verifies the signature and removes the temporary keystore. Only the final `publish` job can write to the repository; it checks the signed checksum and remote tag commit before creating the release, so the release appears publicly only after the signed APK is attached (and works with GitHub Immutable Releases).
 
-If a job fails for a temporary reason, such as a download that timed out, choose **Re-run failed jobs**. If the code or the version is wrong, reject the `signing` approval, fix it and push a new version under a new tag — nothing was published yet. Approve releases in version order when publishing more than one full release.
+If a job fails for a temporary reason, such as a download that timed out, choose **Re-run failed jobs**. If the code or the version is wrong, reject the `signing` approval, fix it and push a new version under a new tag — nothing was published yet.
+
+The full release that is published last becomes the latest. When you publish more than one, approve them in version order and wait until each is published before you approve the next. After you publish a fix to an older version, edit the newest release on GitHub and select **Set as the latest release**.
 
 ### Rehearse the first release
 

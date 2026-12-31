@@ -167,6 +167,15 @@ class AppTest {
     }
 
     @Test
+    fun keysSkipTheReleaseAddress() {
+        openSettings(keyboard = true)
+        val check = ui.onNodeWithText("Check for updates").performScrollTo()
+        check.performSemanticsAction(SemanticsActions.RequestFocus)
+        check.assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        ui.onNodeWithText("Diagnostics").assertIsFocused()
+    }
+
+    @Test
     fun aBlankVersionDoesNotRenderADanglingLabel() {
         val blank = object : Platform by NoPlatform {
             override val version = ""

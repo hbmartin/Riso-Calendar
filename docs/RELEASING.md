@@ -1,6 +1,6 @@
 # Publishing an Android release
 
-Ordinary builds need no release key. GitHub Releases is the only publication destination. Signing locally creates files in `build/signed/`. Uploading them requires an explicit `--publish` request or the release workflow, which stays idle until you enable it. Once enabled, it starts when you publish a release on GitHub and waits for your approval before it signs anything.
+Ordinary builds need no release key. GitHub Releases is the only publication destination. Signing locally creates files in `build/signed/`. Uploading them requires an explicit `--publish` request or the release workflow, which stays idle until you enable it. Once enabled, it starts when you push a `v*` tag and waits for your approval before it signs or publishes anything.
 
 The app's **Check for updates** link opens the release that GitHub marks as latest. A plain version tag such as `v0.2.0` becomes the latest release. A tag with a suffix, such as `v0.2.0-beta` or `v0.2.0-rc.1`, is published as a pre-release and never becomes the latest.
 
@@ -24,8 +24,8 @@ Google plans to extend [developer verification](https://developer.android.com/de
 
 1. Raise `versionCode` above the last published value and set `versionName` in `app/build.gradle.kts`. Keep the package, namespace and version declarations as single literal assignments so the inspection scripts can read them. The tag must be `v` followed by the version name.
 2. Commit and review the intended changes. Run `./scripts/verify.sh` and the [device checks](DEVICE-TESTING.md). Inspect the changes to the release graph in `build/reports/release-dependencies.txt` and retain the R8 mapping in `app/build/outputs/mapping/release/` privately for crash reports.
-3. Push the reviewed commit to the intended GitHub repository. With automated signing, go on to [Publish a release](#publish-a-release), which creates the tag. To sign locally, tag the commit, for example `git tag -a v0.1.0 -m "Release 0.1.0"`, push the tag, and check its CI and emulator results. Do not move a published tag.
-4. From a clean checkout of the reviewed commit run `./scripts/check-release.sh`. It builds the unsigned minified APK, checks the packaged manifest, permissions, launcher, exported components, backup flag, version, R8 output, debug markers and resolved runtime dependencies. When the checkout is clean, `build/reports/checked-apk.txt` records the commit and unsigned APK digest.
+3. Push the reviewed commit to the intended GitHub repository, tag it (for example `git tag -a v0.1.0 -m "Release 0.1.0"`), and push the tag (`git push origin v0.1.0`). Do not move a published tag.
+4. For local signing, from a clean checkout of the tagged commit run `./scripts/check-release.sh`. It builds the unsigned minified APK, checks the packaged manifest, permissions, launcher, exported components, backup flag, version, R8 output, debug markers and resolved runtime dependencies. When the checkout is clean, `build/reports/checked-apk.txt` records the commit and unsigned APK digest.
 
 Verification and signing check for untracked files even if your Git configuration hides them. They also look for ignored Gradle scripts and files under `src/`, including inside ignored repositories and linked worktrees. A checkout with only notes is fine, but a directory link in it that leads outside the project blocks signing because the check does not follow links. If a module named `build` or `output` is hidden, [add a module exception](DEVELOPMENT.md#maintain-a-generated-project) and commit its sources and build script before tagging.
 
@@ -53,7 +53,7 @@ The publisher checks the GitHub tag commit again. A run without `--publish` neve
 
 ## Enable automated signing
 
-1. Review `.github/workflows/release.yml` and the signing scripts. In **Settings → Rules → Rulesets** protect tags matching `v*` and restrict who may create them. In **Settings → Environments** create a [deployment environment](https://docs.github.com/en/actions/concepts/workflows-and-actions/deployment-environments) named `signing`. Add yourself as a required reviewer and restrict deployment to tags matching `v*`. If you are the only maintainer, leave **Prevent self-review** off, or nobody can approve your releases. Keep publishing disabled if these protections are unavailable.
+1. Review `.github/workflows/release.yml` and the signing scripts. In **Settings → Rules → Rulesets** protect tags matching `v*`: enable **Restrict creations**, **Restrict updates** and **Restrict deletions**, and add yourself (or the Repository Admin role) to the **Bypass list** so you can push new `v*` tags while preventing unauthorized creation or tag movement. In **Settings → Environments** create a [deployment environment](https://docs.github.com/en/actions/concepts/workflows-and-actions/deployment-environments) named `signing`. Add yourself as a required reviewer and restrict deployment to tags matching `v*`. If you are the only maintainer, leave **Prevent self-review** off, or nobody can approve your releases. Keep publishing disabled if these protections are unavailable.
 2. Add the key to **that environment**. The first command sends the keystore straight to GitHub's secret store. The next three prompt for a value, so none of them ends up in the shell history. Base64 is reversible. Never commit it or print it in CI.
 
 ```sh
@@ -72,19 +72,18 @@ A PKCS12 keystore uses one password, so enter it for both password secrets. `SIG
 gh variable set ENABLE_RELEASES --body true
 ```
 
-Switch it off again with `gh variable delete ENABLE_RELEASES`. Releases you publish after that get no APK from the workflow.
+Switch it off again with `gh variable delete ENABLE_RELEASES`. Tags you push after that do not start signing or publication.
 
 ## Publish a release
 
-1. Finish [Verify a version](#verify-a-version) and push the reviewed commit.
-2. On GitHub choose **Releases → Draft a new release**. Create the tag, `v` followed by the version name, on the reviewed commit. Write the notes for the people who use the app, then choose **Publish release**. Attach no files, because the workflow leaves a release that already has files alone.
-3. The workflow starts by itself. It first marks the release as a pre-release, so the previous version stays the latest until the APK is ready. For the first few seconds the new release can still show as the latest. Select **Set as a pre-release** before publishing to avoid that. The workflow then checks that the tag matches the version, builds the APK and inspects it.
-4. Review the exact tagged commit, the build result and the tag's CI and emulator results, then approve the `signing` environment. Approval authorizes signing **and publication**. The workflow attaches the signed APK and its `.sha256` file and, for a plain version tag, turns it into a full release. The highest version is the latest, whatever order you approve releases in.
+1. Finish [Verify a version](#verify-a-version) and push the reviewed commit and `v<versionName>` tag.
+2. Pushing the tag starts the workflow automatically (alongside the tag's CI and emulator checks). It checks that the tag matches `versionName`, builds and inspects the unsigned APK, and pauses for approval. Nothing is published to GitHub Releases yet.
+3. Review the exact tagged commit, the build result and the tag's CI and emulator results, then approve the `signing` environment. Approval authorizes signing **and publication**. The workflow signs the APK, creates the GitHub release with auto-generated notes (as a pre-release for suffixed tags such as `v0.2.0-rc.1`), and attaches the signed APK and its `.sha256` file. You can edit the release notes on GitHub afterward.
 
-The build job has no key. The isolated signing job takes the unsigned APK and its SHA-256 from that build, runs no Gradle tasks, verifies the signature and removes the temporary keystore. Only the first job, which marks the pre-release, and the last, which attaches the files, can write to the repository. The last one checks the signed checksum and remote tag commit first.
+The build job has no key. The isolated signing job takes the unsigned APK and its SHA-256 from that build, runs no Gradle tasks, verifies the signature and removes the temporary keystore. Only the final `publish` job can write to the repository; it checks the signed checksum and remote tag commit before creating the release, so the release appears publicly only after the signed APK is attached (and works with GitHub Immutable Releases).
 
-If a job fails for a temporary reason, such as a download that timed out, choose **Re-run failed jobs**. If the code or the version is wrong, delete the release, fix it and publish a new version under a new tag. Either way the previous version stays the latest. Releases do not wait for each other. Reject the run of a release you decide against and delete that release.
+If a job fails for a temporary reason, such as a download that timed out, choose **Re-run failed jobs**. If the code or the version is wrong, reject the `signing` approval, fix it and push a new version under a new tag — nothing was published yet. Approve releases in version order when publishing more than one full release.
 
 ### Rehearse the first release
 
-Set `versionName` to `0.1.0-rc.1` and publish `v0.1.0-rc.1`. This runs every step with the real key and stays a pre-release. Install its APK on a dedicated device and choose Ink. Then raise `versionCode`, set `versionName` to `0.1.0` and publish `v0.1.0`. Update with `adb -s SERIAL install -r PATH_TO_NEW_APK`, and check that Ink remains selected and **Check for updates** opens the new release. A signing mismatch must stop release. Never resolve it by asking users to remove the existing installation.
+Set `versionName` to `0.1.0-rc.1`, commit, tag `v0.1.0-rc.1` and push the tag. This runs every step with the real key and publishes a pre-release. Install its APK on a dedicated device and choose Ink. Then raise `versionCode`, set `versionName` to `0.1.0`, commit, tag `v0.1.0` and push the tag. Update with `adb -s SERIAL install -r PATH_TO_NEW_APK`, and check that Ink remains selected and **Check for updates** opens the new release. A signing mismatch must stop release. Never resolve it by asking users to remove the existing installation.

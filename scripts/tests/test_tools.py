@@ -389,6 +389,10 @@ versionName = "1.1" // Release tag
             with patch.object(sys, 'argv', ['sign.py', '--tag', 'v1.1', '--check']):
                 with self.assertRaisesRegex(ValueError, 'Expected release tag v1.0'):
                     sign.main()
+            for extra in (['--apk', 'app.apk'], ['--sha256', 'deadbeef']):
+                with patch.object(sys, 'argv', ['sign.py', '--tag', 'v1.0', '--check', *extra]):
+                    with self.assertRaisesRegex(ValueError, 'cannot be combined'):
+                        sign.main()
 
     def test_inventory_is_exact(self):
         output = result()

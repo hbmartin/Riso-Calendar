@@ -60,7 +60,7 @@
     <string name="check_for_updates">Check for updates</string>
     <string name="updates_hint">Opens the newest release in your web browser: %1$s</string>
     <string name="releases_address" translatable="false">github.com/hbmartin/Riso-Calendar/releases/latest</string>
-    <string name="no_browser">No web browser found. Open the address above on another device.</string>
+    <string name="no_browser">No web browser found. Open the address below on another device.</string>
     <string name="previous_page">Previous page</string>
     <string name="next_page">Next page</string>
     <string name="previous">Previous</string>

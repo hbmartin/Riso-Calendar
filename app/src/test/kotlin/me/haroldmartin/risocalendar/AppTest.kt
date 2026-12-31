@@ -6,7 +6,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -30,6 +34,7 @@ import me.haroldmartin.risocalendar.settings.SettingsModel
 import me.haroldmartin.risocalendar.settings.SettingsStore
 import me.haroldmartin.risocalendar.settings.ThemeChoice
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -127,14 +132,48 @@ class AppTest {
     }
 
     @Test
-    fun aMissingBrowserIsExplainedWhereTheAddressIs() {
-        openSettings()
-        ui.onNodeWithText("Check for updates").performScrollTo().performClick()
-        ui.onNodeWithText("No web browser found", substring = true).performScrollTo().assertExists()
-        ui.onNodeWithText("github.com/hbmartin/Riso-Calendar/releases/latest", substring = true).assertExists()
+    fun aMissingBrowserIsExplainedAboveTheAddressAndClearsOnceOpened() {
+        var hasBrowser = false
+        val browser = object : Platform by NoPlatform {
+            override fun openReleases(): Boolean = hasBrowser
+        }
+        openSettings(platform = browser)
+        val check = ui.onNodeWithText("Check for updates").performScrollTo()
+        check.performClick()
+        val message = ui.onNodeWithText("No web browser found", substring = true)
+            .performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        val hint = ui.onNodeWithText("github.com/hbmartin/Riso-Calendar/releases/latest", substring = true)
+            .performScrollTo()
+            .assertExists()
+        assertTrue(message.fetchSemanticsNode().boundsInRoot.top < hint.fetchSemanticsNode().boundsInRoot.top)
         // A second try changes nothing, so the message stays.
-        ui.onNodeWithText("Check for updates").performScrollTo().performClick()
+        check.performScrollTo().performClick()
         ui.onNodeWithText("No web browser found", substring = true).assertExists()
+        // Once a browser is available, opening the release clears the error.
+        hasBrowser = true
+        check.performScrollTo().performClick()
+        ui.onNodeWithText("No web browser found", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun keyboardActivatesCheckForUpdatesAndKeepsFocus() {
+        openSettings(keyboard = true)
+        val check = ui.onNodeWithText("Check for updates").performScrollTo()
+        check.performSemanticsAction(SemanticsActions.RequestFocus)
+        check.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        check.assertIsFocused()
+        ui.onNodeWithText("No web browser found", substring = true).assertExists()
+    }
+
+    @Test
+    fun aBlankVersionDoesNotRenderADanglingLabel() {
+        val blank = object : Platform by NoPlatform {
+            override val version = ""
+        }
+        openSettings(platform = blank)
+        ui.onNodeWithText("Updates").performScrollTo().assertExists()
+        ui.onNodeWithText("Version ", substring = true).assertDoesNotExist()
     }
 
     @Test

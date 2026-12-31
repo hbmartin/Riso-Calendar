@@ -54,6 +54,7 @@ def main():
     package, namespace, version, code = coordinates()
     commit = validate_tag(args.tag, version)
     if args.check:
+        require(not args.apk and not args.sha256, '--check cannot be combined with --apk or --sha256')
         print('Checked', args.tag, 'at', commit)
         return
     if args.apk:
@@ -91,7 +92,7 @@ def main():
     print('Verified', artifact, 'at', commit)
     if args.publish:
         remote = run('gh', 'repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner').strip()
-        require(run('gh', 'api', f'repos/{remote}/commits/{args.tag}', '--jq', '.sha').strip() == commit,
+        require(run('gh', 'api', f'repos/{remote}/commits/refs/tags/{args.tag}', '--jq', '.sha').strip() == commit,
                 'GitHub tag does not point at the verified commit')
         # GitHub offers the newest full release as the latest version, so a test version must not be one.
         flags = ['--prerelease'] if is_prerelease(args.tag) else []

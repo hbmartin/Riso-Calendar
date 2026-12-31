@@ -77,6 +77,7 @@ class MainActivityTest {
             assertTrue(activity.openReleases())
             val sent = shadowOf(activity).nextStartedActivity
             assertEquals(Intent.ACTION_VIEW, sent.action)
+            assertTrue(sent.hasCategory(Intent.CATEGORY_BROWSABLE))
             assertEquals("https://github.com/hbmartin/Riso-Calendar/releases/latest", sent.dataString)
             assertTrue(Regex("""\d+(\.\d+)+.*""").matches(activity.version))
         }

@@ -62,8 +62,9 @@ private fun Activity.show(intent: Intent) {
 class MainActivity :
     ComponentActivity(),
     Platform {
-    override val version: String
-        get() = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+    override val version: String by lazy(LazyThreadSafetyMode.NONE) {
+        packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+    }
 
     override val defaultViewModelCreationExtras: CreationExtras
         get() = super.defaultViewModelCreationExtras.withoutIntentExtras()
@@ -179,7 +180,9 @@ class MainActivity :
 
     // Some e-readers have no browser. The settings screen says so, since no system screen can help.
     override fun openReleases(): Boolean = try {
-        startActivity(Intent(Intent.ACTION_VIEW, "https://${getString(R.string.releases_address)}".toUri()))
+        val intent = Intent(Intent.ACTION_VIEW, "https://${getString(R.string.releases_address)}".toUri())
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        startActivity(intent)
         true
     } catch (_: ActivityNotFoundException) {
         false

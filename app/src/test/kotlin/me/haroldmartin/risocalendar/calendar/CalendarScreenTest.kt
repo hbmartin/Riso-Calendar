@@ -71,6 +71,8 @@ import java.time.ZoneOffset
 private const val LANDSCAPE = "w1280dp-h800dp-land-mdpi"
 private const val PORTRAIT = "w800dp-h1280dp-port-mdpi"
 private const val SMALL = "w360dp-h640dp-port-mdpi"
+private const val SMALL_LANDSCAPE = "w640dp-h360dp-land-mdpi"
+private const val SPLIT = "w640dp-h280dp-land-mdpi"
 
 @RunWith(AndroidJUnit4::class)
 class CalendarScreenTest {
@@ -225,6 +227,28 @@ class CalendarScreenTest {
         ui.onNodeWithText("New event").assertHasClickAction()
         ui.onNodeWithText("Settings").assertHasClickAction()
         assertTheTabsAreInTheSidePane()
+    }
+
+    @Test
+    @Config(qualifiers = SPLIT)
+    fun aWindowTooShortForTheMonthsStaysOpenInEveryView() {
+        show()
+        listOf("Year", "Week", "Month").forEach { view ->
+            inPane(TAG_BAR, view).performClick().assertIsSelected()
+            ui.onNodeWithTag(TAG_CALENDAR).assertExists()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = SMALL_LANDSCAPE)
+    fun aShortSidePaneStillHasRoomForItsList() {
+        show()
+        val side = bounds(TAG_SIDE)
+        listOf("Calendars" to "Personal", "Invites (2)" to "Quarterly planning").forEach { (tab, item) ->
+            inPane(TAG_SIDE, tab).performClick()
+            val row = inPane(TAG_SIDE, item).assertIsDisplayed().bounds()
+            assertTrue("$item is in the pane: $row in $side", row.height > 0 && row.bottom <= side.bottom)
+        }
     }
 
     @Test

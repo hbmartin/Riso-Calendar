@@ -76,6 +76,30 @@ class DraftEditsTest {
     }
 
     @Test
+    fun aMinuteAcrossMidnightMovesToTheDayItFallsOn() {
+        val late = LocalDateTime.of(2026, 12, 29, 23, 59)
+        val lastMinute = draft.copy(start = late, end = late).repeating(Frequency.Weekly)
+            .onWeekdays(setOf(DayOfWeek.TUESDAY))
+        val next = lastMinute.startingAtTime(LocalTime.MIDNIGHT)
+        assertEquals(LocalDateTime.of(2026, 12, 30, 0, 0), next.start)
+        assertEquals(next.start, next.end)
+        assertEquals(setOf(DayOfWeek.WEDNESDAY), next.recurrence?.days)
+        assertEquals(lastMinute, next.startingAtTime(LocalTime.of(23, 59)))
+        val longer = lastMinute.endingAtTime(LocalTime.MIDNIGHT)
+        assertEquals(LocalDateTime.of(2026, 12, 30, 0, 0), longer.end)
+        assertEquals(lastMinute, longer.endingAtTime(LocalTime.of(23, 59)))
+        // Any other time is one on the same day.
+        assertEquals(LocalDateTime.of(2026, 12, 29, 0, 55), lastMinute.startingAtTime(LocalTime.of(0, 55)).start)
+    }
+
+    @Test
+    fun choosingTheTimeAnEventAlreadyHasKeepsItsSeconds() {
+        val exact = draft.copy(start = start.withSecond(45), end = start.plusMinutes(90).withSecond(30))
+        assertEquals(exact, exact.startingAtTime(LocalTime.of(start.hour, start.minute)))
+        assertEquals(exact, exact.endingAtTime(LocalTime.of(exact.end.hour, exact.end.minute)))
+    }
+
+    @Test
     fun movingTheDateMovesTheChosenWeekdays() {
         val tuesdays = draft.repeating(Frequency.Weekly).onWeekdays(setOf(DayOfWeek.TUESDAY))
         val moved = tuesdays.startingOn(LocalDate.of(2026, 12, 30))

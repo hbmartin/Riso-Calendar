@@ -65,7 +65,8 @@ internal fun YearView(board: Board, onAction: (CalendarAction) -> Unit, modifier
         // The digits are as large as a week's share of the height allows.
         val print = with(LocalDensity.current) {
             val name = RisoTheme.typography.label.lineHeight.toDp()
-            val week = ((maxHeight + gap) / rows.size - gap - name) / WEEKS_SHOWN
+            // A window too short for the names leaves the days nothing, and text can't have less height than that.
+            val week = (((maxHeight + gap) / rows.size - gap - name) / WEEKS_SHOWN).coerceAtLeast(0.dp)
             val digits = TextStyle(
                 fontSize = (week * TEXT_SHARE).toSp().value.coerceIn(1f, MAX_DIGIT_SIZE).sp,
                 lineHeight = week.toSp(),

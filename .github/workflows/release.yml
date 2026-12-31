@@ -121,10 +121,13 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name')"
+          # A release published while this workflow was off can lack an APK, so it can't be the latest.
+          releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[]
+            | select((.draft or .prerelease) | not)
+            | select(any(.assets[]; .state == "uploaded" and (.name | endswith(".apk"))))
+            | .tag_name')"
           highest="$(grep -E '^v[0-9]+(\.[0-9]+)+$' <<< "$releases" | sort --version-sort | tail -n 1)"
-          # There is none while every release so far is a pre-release.
+          # There is none until the first full release has its APK.
           if [[ -n "$highest" ]]; then
             gh release edit "$highest" --repo "$GITHUB_REPOSITORY" --latest
           fi

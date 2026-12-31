@@ -142,6 +142,22 @@ class MonthViewTest {
         assertEquals(3, marksPerDay().max())
     }
 
+    // In a very short window a week can be lower than a mark is.
+    @Test
+    fun marksStayInTheirOwnWeek() {
+        show()
+        open(fullDays().maxBy { it.size }.first())
+        for (height in 60..140 step 10) {
+            room = DpSize(300.dp, height.dp)
+            ui.waitForIdle()
+            val days = ui.onAllNodes(isSelectable()).fetchSemanticsNodes().map { it.boundsInRoot }
+            val spilled = (marks(TAG_MARK) + marks(TAG_OPEN_MARK)).filter { mark ->
+                days.none { mark.center.x in it.left..it.right && mark.top >= it.top && mark.bottom <= it.bottom }
+            }
+            assertEquals("At $height", emptyList<Rect>(), spilled)
+        }
+    }
+
     @Test
     fun everyMarkIsDrawnWhole() {
         show()

@@ -217,7 +217,7 @@ private data class MarksMeasurePolicy(val room: CellRoom, val open: Int) : Measu
         val isBeside = room.place == MarkPlace.BesideNumber && beside >= MARK_SIZE.roundToPx()
         val width = if (isBeside) beside else constraints.maxWidth
         val gap = CELL_PADDING.roundToPx()
-        val marks = measurables.map { it.measure(Constraints(maxWidth = width)) }
+        val marks = measurables.map { it.measure(Constraints(maxWidth = width, maxHeight = constraints.maxHeight)) }
         val row = (marks.size downTo 1)
             .map { count -> if (open < count) marks.take(count) else marks.take(count - 1) + marks[open] }
             .find { it.rowWidth(gap) <= width }
@@ -228,7 +228,7 @@ private data class MarksMeasurePolicy(val room: CellRoom, val open: Int) : Measu
         val top = if (isBeside) (height - rowHeight) / 2 else height - rowHeight
         return layout(constraints.maxWidth, height) {
             row.fold(if (isBeside) constraints.maxWidth - width + minOf(free, gap) else free / 2) { start, mark ->
-                mark.placeRelative(x = start, y = top.coerceAtLeast(0))
+                mark.placeRelative(x = start, y = top)
                 start + mark.width + gap
             }
         }

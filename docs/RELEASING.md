@@ -79,11 +79,11 @@ Switch it off again with `gh variable delete ENABLE_RELEASES`. Releases you publ
 1. Finish [Verify a version](#verify-a-version) and push the reviewed commit.
 2. On GitHub choose **Releases → Draft a new release**. Create the tag, `v` followed by the version name, on the reviewed commit. Write the notes for the people who use the app, then choose **Publish release**. Attach no files, because the workflow leaves a release that already has files alone.
 3. The workflow starts by itself. It first marks the release as a pre-release, so the previous version stays the latest until the APK is ready. For the first few seconds the new release can still show as the latest. Select **Set as a pre-release** before publishing to avoid that. The workflow then checks that the tag matches the version, builds the APK and inspects it.
-4. Review the exact tagged commit, the build result and the tag's CI and emulator results, then approve the `signing` environment. Approval authorizes signing **and publication**. The workflow attaches the signed APK and its `.sha256` file and, for a plain version tag, marks the release as the latest.
+4. Review the exact tagged commit, the build result and the tag's CI and emulator results, then approve the `signing` environment. Approval authorizes signing **and publication**. The workflow attaches the signed APK and its `.sha256` file and, for a plain version tag, turns it into a full release. The highest version is the latest, whatever order you approve releases in.
 
 The build job has no key. The isolated signing job takes the unsigned APK and its SHA-256 from that build, runs no Gradle tasks, verifies the signature and removes the temporary keystore. Only the first job, which marks the pre-release, and the last, which attaches the files, can write to the repository. The last one checks the signed checksum and remote tag commit first.
 
-If a job fails for a temporary reason, such as a download that timed out, choose **Re-run failed jobs**. If the code or the version is wrong, delete the release, fix it and publish a new version under a new tag. Either way the previous version stays the latest. Reject a release you decide against, because the next one waits until this one ends.
+If a job fails for a temporary reason, such as a download that timed out, choose **Re-run failed jobs**. If the code or the version is wrong, delete the release, fix it and publish a new version under a new tag. Either way the previous version stays the latest. Releases do not wait for each other. Reject the run of a release you decide against and delete that release.
 
 ### Rehearse the first release
 

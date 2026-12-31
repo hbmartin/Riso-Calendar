@@ -33,9 +33,11 @@ import me.haroldmartin.risocalendar.editor.EditorState
 import me.haroldmartin.risocalendar.editor.newDraft
 import me.haroldmartin.risocalendar.diagnostics.sampleData
 import me.haroldmartin.risocalendar.settings.Settings
+import me.haroldmartin.risocalendar.settings.SettingsExtras
 import me.haroldmartin.risocalendar.settings.SettingsScreen
 import me.haroldmartin.risocalendar.settings.SettingsState
 import me.haroldmartin.risocalendar.settings.Status
+import me.haroldmartin.risocalendar.settings.UpdateSettings
 import me.haroldmartin.risocalendar.settings.ViewMode
 import me.haroldmartin.risocalendar.settings.ViewOptions
 import me.haroldmartin.risocalendar.ui.formats
@@ -47,11 +49,13 @@ private val TODAY: LocalDate = LocalDate.of(2026, 12, 29)
 private const val HIDDEN_CALENDAR = 3L
 
 private object NoPlatform : Platform {
+    override val version = "1.2.3"
     override fun requestCalendarAccess() = Unit
     override fun requestNotifications() = Unit
     override fun openNotificationSettings() = Unit
     override fun openAppSettings() = Unit
     override fun openAccounts() = Unit
+    override fun openReleases() = true
 }
 
 private fun sample(mode: ViewMode, open: String? = null): CalendarState {
@@ -212,5 +216,15 @@ private fun Preferences() {
         RisoScaffold(primaryPane = {
             SettingsScreen(SettingsState(status = Status.Ready), {}, {}, {})
         })
+    }
+}
+
+@PreviewTest
+@Preview(name = "Paper", widthDp = 540, heightDp = 360, locale = "en")
+@Preview(name = "Large", widthDp = 360, heightDp = 700, locale = "ar", fontScale = 2f)
+@Composable
+private fun Updates() {
+    RisoTheme {
+        RisoScaffold(primaryPane = { UpdateSettings(SettingsExtras(version = "1.2.3")) })
     }
 }

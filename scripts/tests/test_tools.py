@@ -2,8 +2,9 @@ import errno
 import io
 import json
 import os
+import re
 import subprocess
-from contextlib import contextmanager, redirect_stderr
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 import sys
 import tempfile
@@ -363,6 +364,31 @@ versionName = "1.1" // Release tag
                         report.replace('certificate', 'public key')):
             with self.assertRaises(ValueError):
                 sign.verify_signer(changed, fingerprint)
+
+    def test_only_plain_versions_are_offered_to_everyone(self):
+        for tag in ('v1.0', 'v0.1.0', 'v10.20.30'):
+            self.assertFalse(sign.is_prerelease(tag), tag)
+        for tag in ('v1.0-beta', 'v0.1.0-rc.1', 'v1.0.beta', 'v1.0.0-1'):
+            self.assertTrue(sign.is_prerelease(tag), tag)
+
+    def test_workflow_and_local_publishing_agree_on_plain_versions(self):
+        # The publishing job has no checkout, so it repeats the rule in Bash.
+        workflow = (android.ROOT / '.github/workflows/release.yml').read_text()
+        rule = re.search(r'\[\[ "\$GITHUB_REF_NAME" =~ (\S+) \]\]', workflow)[1]
+        for tag in ('v1.0', 'v0.1.0', 'v10.20.30', 'v1.0-beta', 'v0.1.0-rc.1', 'v1.0.beta', 'v1.0.0-1'):
+            with self.subTest(tag=tag):
+                match = subprocess.run(['bash', '-c', f'[[ "$1" =~ {rule} ]]', 'bash', tag], check=False)
+                self.assertEqual(match.returncode == 0, not sign.is_prerelease(tag))
+
+    def test_tag_check_needs_no_key_or_build(self):
+        coordinates = ('org.notes', 'org.notes', '1.0', '1')
+        with tagged_checkout(), patch.object(sign, 'coordinates', return_value=coordinates):
+            with patch.object(sys, 'argv', ['sign.py', '--tag', 'v1.0', '--check']), redirect_stdout(io.StringIO()) as log:
+                sign.main()
+            self.assertIn('Checked v1.0', log.getvalue())
+            with patch.object(sys, 'argv', ['sign.py', '--tag', 'v1.1', '--check']):
+                with self.assertRaisesRegex(ValueError, 'Expected release tag v1.0'):
+                    sign.main()
 
     def test_inventory_is_exact(self):
         output = result()

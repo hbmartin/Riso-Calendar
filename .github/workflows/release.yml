@@ -1,17 +1,27 @@
 name: Publish a verified APK
 on:
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing version tag at the selected commit
-        type: string
-        required: true
+  release:
+    types: [published]
 permissions:
   contents: read
-concurrency: publish-release
+# One group per release. A shared one would keep a release from being held while another waits for approval, and
+# would cancel a waiting run when a third release is published.
+concurrency: publish-${{ github.ref_name }}
 jobs:
+  # The release is public before its APK exists. As a pre-release it isn't offered as the latest version yet.
+  # A release that already has files was published by scripts/sign-release.sh, so it is left alone.
+  hold:
+    if: vars.ENABLE_RELEASES == 'true' && github.event.release.assets[0] == null
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease
   build:
-    if: vars.ENABLE_RELEASES == 'true' && github.ref_type == 'tag' && github.ref_name == inputs.tag
+    needs: hold
     runs-on: ubuntu-latest
     timeout-minutes: 35
     outputs:
@@ -21,6 +31,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Check that the tag names this version
+        run: ./scripts/sign-release.sh --tag "$GITHUB_REF_NAME" --check
       - uses: ./.github/actions/android
       - run: ./scripts/verify.sh
       - id: check
@@ -89,4 +101,14 @@ jobs:
         run: |
           sha256sum --check ./*.sha256
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes ./*.apk ./*.sha256
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber ./*.apk ./*.sha256
+          # A tag with a suffix, such as v1.2.3-beta, stays a pre-release.
+          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+(\.[0-9]+)+$ ]]; then
+            # Releases can be approved in any order. The highest version is the latest.
+            published="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+              --limit 100 --json tagName --jq '.[].tagName')"
+            highest="$(printf '%s\n' "$published" "$GITHUB_REF_NAME" | sort --version-sort | tail -n 1)"
+            latest=false
+            if [[ "$highest" == "$GITHUB_REF_NAME" ]]; then latest=true; fi
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest="$latest"
+          fi

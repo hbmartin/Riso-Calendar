@@ -39,6 +39,8 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.CompletableDeferred
 
 internal object NoPlatform : Platform {
+    override val version = "1.2.3"
+
     override fun requestCalendarAccess() = Unit
 
     override fun requestNotifications() = Unit
@@ -48,6 +50,8 @@ internal object NoPlatform : Platform {
     override fun openAppSettings() = Unit
 
     override fun openAccounts() = Unit
+
+    override fun openReleases() = false
 }
 
 @RunWith(AndroidJUnit4::class)
@@ -79,7 +83,7 @@ class AppTest {
 
     private val store = Memory()
 
-    private fun openSettings(keyboard: Boolean = false) {
+    private fun openSettings(keyboard: Boolean = false, platform: Platform = NoPlatform) {
         ui.setContent {
             val input = LocalInputModeManager.current
             LaunchedEffect(keyboard) {
@@ -89,7 +93,7 @@ class AppTest {
             val state by model.state.collectAsState()
             // Settings are reachable before calendar access is granted, so these tests need no calendar.
             val calendar = CalendarState(today = LocalDate.EPOCH, zone = ZoneOffset.UTC, now = 0, access = Access.Denied)
-            App(state, calendar, AppHost(model::update, model::retry, onAction = {}, platform = NoPlatform))
+            App(state, calendar, AppHost(model::update, model::retry, onAction = {}, platform = platform))
         }
         ui.onNodeWithText("Settings").performClick()
     }
@@ -103,6 +107,34 @@ class AppTest {
         ui.onNodeWithText("Back").performClick()
         ui.onNodeWithText("Settings").assertHasClickAction()
         assertEquals(Settings(ThemeChoice.Ink, false), store.saved)
+    }
+
+    @Test
+    fun checkingForUpdatesOpensTheNewestRelease() {
+        var opened = 0
+        val browser = object : Platform by NoPlatform {
+            override fun openReleases(): Boolean {
+                opened++
+                return true
+            }
+        }
+        openSettings(platform = browser)
+        ui.onNodeWithText("Version 1.2.3").performScrollTo().assertExists()
+        ui.onNodeWithText("Check for updates").performScrollTo().performClick()
+        ui.waitForIdle()
+        assertEquals(1, opened)
+        ui.onNodeWithText("No web browser found", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aMissingBrowserIsExplainedWhereTheAddressIs() {
+        openSettings()
+        ui.onNodeWithText("Check for updates").performScrollTo().performClick()
+        ui.onNodeWithText("No web browser found", substring = true).performScrollTo().assertExists()
+        ui.onNodeWithText("github.com/hbmartin/Riso-Calendar/releases/latest", substring = true).assertExists()
+        // A second try changes nothing, so the message stays.
+        ui.onNodeWithText("Check for updates").performScrollTo().performClick()
+        ui.onNodeWithText("No web browser found", substring = true).assertExists()
     }
 
     @Test

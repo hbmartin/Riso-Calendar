@@ -54,6 +54,8 @@ internal fun App(settings: SettingsState, calendar: CalendarState, host: AppHost
                 },
                 onNotificationsRequest = host.platform::requestNotifications,
                 onNotificationSettings = host.platform::openNotificationSettings,
+                version = host.platform.version,
+                onReleases = host.platform::openReleases,
             )
             Diagnostics(paging = paging) { tools ->
                 RisoScaffold(

@@ -8,4 +8,7 @@ internal data class SettingsExtras(
     val onCalendars: () -> Unit = {},
     val onNotificationsRequest: () -> Unit = {},
     val onNotificationSettings: () -> Unit = {},
+    val version: String = "",
+    /** Shows the newest release in the browser. It returns false when the device has no browser. */
+    val onReleases: () -> Boolean = { true },
 )

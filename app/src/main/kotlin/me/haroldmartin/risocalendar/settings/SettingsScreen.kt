@@ -60,5 +60,6 @@ internal fun SettingsScreen(
             onUpdate { it.copy(events = edit(it.events)) }
         }
         RisoActionRow(onClick = extras.onCalendars) { Text(stringResource(R.string.calendars_and_colors)) }
+        UpdateSettings(extras)
     }
 }

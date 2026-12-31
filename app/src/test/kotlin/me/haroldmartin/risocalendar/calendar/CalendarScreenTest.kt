@@ -84,6 +84,7 @@ class CalendarScreenTest {
 
     private class Recorder : Platform {
         val calls = mutableListOf<String>()
+        override val version = "1.2.3"
 
         override fun requestCalendarAccess() {
             calls += "calendar"
@@ -104,6 +105,8 @@ class CalendarScreenTest {
         override fun openAccounts() {
             calls += "accounts"
         }
+
+        override fun openReleases(): Boolean = calls.add("releases")
     }
 
     private val clock = Clock.fixed(Instant.parse("2026-12-29T10:10:00Z"), ZoneOffset.UTC)

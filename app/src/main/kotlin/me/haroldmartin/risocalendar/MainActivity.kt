@@ -1,6 +1,7 @@
 package me.haroldmartin.risocalendar
 
 import android.Manifest
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -19,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toDrawable
+import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.DEFAULT_ARGS_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,9 +50,21 @@ private val CALENDAR_PERMISSIONS = arrayOf(Manifest.permission.READ_CALENDAR, Ma
 private fun CreationExtras.withoutIntentExtras(): CreationExtras =
     MutableCreationExtras(this).apply { set(DEFAULT_ARGS_KEY, Bundle()) }
 
+// Some e-readers ship without the standard settings screens.
+private fun Activity.show(intent: Intent) {
+    try {
+        startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        startActivity(Intent(Settings.ACTION_SETTINGS))
+    }
+}
+
 class MainActivity :
     ComponentActivity(),
     Platform {
+    override val version: String
+        get() = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+
     override val defaultViewModelCreationExtras: CreationExtras
         get() = super.defaultViewModelCreationExtras.withoutIntentExtras()
 
@@ -163,12 +177,11 @@ class MainActivity :
 
     override fun openAccounts() = show(Intent(Settings.ACTION_SYNC_SETTINGS))
 
-    // Some e-readers ship without the standard settings screens.
-    private fun show(intent: Intent) {
-        try {
-            startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            startActivity(Intent(Settings.ACTION_SETTINGS))
-        }
+    // Some e-readers have no browser. The settings screen says so, since no system screen can help.
+    override fun openReleases(): Boolean = try {
+        startActivity(Intent(Intent.ACTION_VIEW, "https://${getString(R.string.releases_address)}".toUri()))
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
     }
 }

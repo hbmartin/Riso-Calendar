@@ -29,6 +29,11 @@ def validate_tag(tag, version):
     return commit
 
 
+def is_prerelease(tag):
+    # Anything after the numbers, such as -beta or -rc.1, marks a version that isn't for everyone yet.
+    return not re.fullmatch(r'v\d+(?:\.\d+)+', tag)
+
+
 def verify_signer(report, expected):
     # Build Tools 37 identifies signers by signature scheme. Older tools number them.
     certs = re.findall(r'^(?:V[\d.]+ Signer:|Signer #\d+) certificate SHA-256 digest: ([a-fA-F0-9]{64})$',
@@ -42,10 +47,15 @@ def main():
     parser.add_argument('--tag', required=True)
     parser.add_argument('--apk', type=Path, help='Unsigned build artifact from the verification job')
     parser.add_argument('--sha256', help='Expected unsigned digest from the verification job')
-    parser.add_argument('--publish', action='store_true', help='Create a GitHub release using gh')
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument('--check', action='store_true', help='Only check the tag against the checkout. Needs no key')
+    action.add_argument('--publish', action='store_true', help='Create a GitHub release using gh')
     args = parser.parse_args()
     package, namespace, version, code = coordinates()
     commit = validate_tag(args.tag, version)
+    if args.check:
+        print('Checked', args.tag, 'at', commit)
+        return
     if args.apk:
         require(args.sha256, 'Supply the SHA-256 digest for the build artifact')
         source, expected = args.apk, args.sha256
@@ -83,7 +93,9 @@ def main():
         remote = run('gh', 'repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner').strip()
         require(run('gh', 'api', f'repos/{remote}/commits/{args.tag}', '--jq', '.sha').strip() == commit,
                 'GitHub tag does not point at the verified commit')
-        run('gh', 'release', 'create', args.tag, '--verify-tag', '--generate-notes', artifact, checksum,
+        # GitHub offers the newest full release as the latest version, so a test version must not be one.
+        flags = ['--prerelease'] if is_prerelease(args.tag) else []
+        run('gh', 'release', 'create', args.tag, '--verify-tag', '--generate-notes', *flags, artifact, checksum,
             '--repo', remote, capture=False, timeout=300)
 
 

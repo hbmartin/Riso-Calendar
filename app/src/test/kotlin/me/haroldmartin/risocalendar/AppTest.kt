@@ -1,5 +1,8 @@
 package me.haroldmartin.risocalendar
 
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Magnifier
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -18,14 +21,20 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import me.haroldmartin.risocalendar.calendar.Access
 import me.haroldmartin.risocalendar.calendar.CalendarState
@@ -38,6 +47,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -57,6 +69,13 @@ internal object NoPlatform : Platform {
     override fun openAccounts() = Unit
 
     override fun openReleases() = false
+}
+
+/** A long press on text shows a magnifier. The real one crashes because Robolectric has no surface for it. */
+@Implements(Magnifier::class)
+class NoMagnifier {
+    @Implementation
+    fun show(sourceX: Float, sourceY: Float, x: Float, y: Float) = Unit
 }
 
 @RunWith(AndroidJUnit4::class)
@@ -173,6 +192,20 @@ class AppTest {
         check.performSemanticsAction(SemanticsActions.RequestFocus)
         check.assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
         ui.onNodeWithText("Diagnostics").assertIsFocused()
+    }
+
+    @Test
+    @Config(shadows = [NoMagnifier::class])
+    fun aLongPressSelectsTheReleaseAddressToCopy() {
+        openSettings()
+        ui.onNodeWithText("github.com/hbmartin/Riso-Calendar/releases/latest", substring = true)
+            .performScrollTo()
+            .performTouchInput { longClick() }
+        // The selection handles have windows of their own, so the screen is the first root.
+        ui.onAllNodes(isRoot()).onFirst().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.C) } }
+        val clipboard = ApplicationProvider.getApplicationContext<Context>().getSystemService(ClipboardManager::class.java)
+        val copied = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        assertTrue(copied.isNotBlank() && copied in "github.com/hbmartin/Riso-Calendar/releases/latest")
     }
 
     @Test

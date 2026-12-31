@@ -217,10 +217,12 @@ private data class MarksMeasurePolicy(val room: CellRoom, val open: Int) : Measu
         val isBeside = room.place == MarkPlace.BesideNumber && beside >= MARK_SIZE.roundToPx()
         val width = if (isBeside) beside else constraints.maxWidth
         val gap = CELL_PADDING.roundToPx()
+        // Along the lower edge only this keeps two days' marks apart. It is wider than the gap between a day's own.
+        val margin = if (isBeside || room.place == MarkPlace.BelowNumber) 0 else gap * 2
         val marks = measurables.map { it.measure(Constraints(maxWidth = width, maxHeight = constraints.maxHeight)) }
         val row = (marks.size downTo 1)
             .map { count -> if (open < count) marks.take(count) else marks.take(count - 1) + marks[open] }
-            .find { it.rowWidth(gap) <= width }
+            .find { it.rowWidth(gap) <= width - margin }
             ?: listOf(marks[open.coerceAtLeast(0)])
         val free = width - row.rowWidth(gap)
         val rowHeight = row.maxOf { it.height }

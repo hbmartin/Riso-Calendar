@@ -13,12 +13,15 @@ import me.haroldmartin.risocalendar.calendar.Nav
 import me.haroldmartin.risocalendar.calendar.PaneTab
 import me.haroldmartin.risocalendar.settings.ViewMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import java.time.LocalDate
 
 @RunWith(AndroidJUnit4::class)
@@ -64,6 +67,26 @@ class MainActivityTest {
             val unreadable = Intent(Intent.ACTION_VIEW).putExtra("stranger", Unreadable()).delivered()
             controller.newIntent(unreadable)
             assertEquals(Lifecycle.State.RESUMED, controller.get().lifecycle.currentState)
+        }
+    }
+
+    @Test
+    fun theNewestReleaseOpensInTheBrowser() {
+        Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).use { controller ->
+            val activity = controller.setup().get()
+            assertTrue(activity.openReleases())
+            val sent = shadowOf(activity).nextStartedActivity
+            assertEquals(Intent.ACTION_VIEW, sent.action)
+            assertEquals("https://github.com/hbmartin/Riso-Calendar/releases/latest", sent.dataString)
+            assertTrue(Regex("""\d+(\.\d+)+.*""").matches(activity.version))
+        }
+    }
+
+    @Test
+    fun aDeviceWithoutABrowserIsReported() {
+        shadowOf(app).checkActivities(true)
+        Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).use { controller ->
+            assertFalse(controller.setup().get().openReleases())
         }
     }
 

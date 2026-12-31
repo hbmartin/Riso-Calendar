@@ -5,8 +5,8 @@ import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -17,20 +17,24 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CompletableDeferred
@@ -145,9 +149,8 @@ class CalendarScreenTest {
         ui.waitForIdle()
     }
 
-    // The day buttons of the editor's date page. The month behind the dialog describes its days the same way.
-    private fun dayChoice(date: String) =
-        ui.onNode(hasContentDescription(date) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+    // The days of the editor's date page. The month behind the dialog has the same ones.
+    private fun dayChoice(date: String) = ui.onNode(hasContentDescription(date) and hasAnyAncestor(isDialog()))
 
     private fun inPane(tag: String, text: String) = ui.onNode(hasText(text) and hasAnyAncestor(hasTestTag(tag)))
 
@@ -159,51 +162,54 @@ class CalendarScreenTest {
     private fun SemanticsNodeInteraction.tap() = performSemanticsAction(SemanticsActions.OnClick)
 
     private fun assertTodayIsInLineWithTheToggle() {
-        val today = inPane(TAG_CALENDAR, "Today").assertHasClickAction().bounds()
-        val year = inPane(TAG_CALENDAR, "Year").bounds()
-        assertTrue("Today follows the toggle", today.left >= year.right)
+        val bar = bounds(TAG_BAR)
+        val today = inPane(TAG_BAR, "Today").assertHasClickAction().bounds()
+        val year = inPane(TAG_BAR, "Year").bounds()
+        assertTrue("Today follows the toggle", today.left > year.right)
         assertTrue("Today shares the toggle's line", today.center.y in year.top..year.bottom)
-        assertTrue("Today sits at the end of the header", bounds(TAG_CALENDAR).right - today.right < today.width)
+        assertTrue("Today sits at the end of the bar", bar.right - today.right < today.width)
+        assertTrue("The bar is above the calendar", bar.bottom <= bounds(TAG_CALENDAR).top)
+    }
+
+    private fun assertTheTabsAreInTheSidePane() {
+        val tabs = listOf("Agenda", "Calendars", "Invites (2)").map { inPane(TAG_SIDE, it).assertHasClickAction() }
+        tabs[0].assertIsSelected()
+        assertEquals("The tabs share a line", 1, tabs.map { it.bounds().top }.distinct().size)
+        tabs[2].performClick().assertIsSelected()
+        inPane(TAG_SIDE, "Book club").assertHasClickAction()
+        inPane(TAG_SIDE, "Lunch with Mira").assertDoesNotExist()
     }
 
     @Test
     @Config(qualifiers = LANDSCAPE)
-    fun aWideWindowHasTheSidePaneOnTheLeftThird() {
+    fun aWideWindowHasTheSidePaneOnTheRightThird() {
         show()
         val side = bounds(TAG_SIDE)
         val calendar = bounds(TAG_CALENDAR)
-        assertTrue(side.right <= calendar.left)
+        assertTrue(calendar.right <= side.left)
+        assertEquals(calendar.top, side.top, 1f)
         assertEquals(2f, calendar.width / side.width, 0.05f)
-        ui.onNodeWithTag(TAG_INVITES).assertDoesNotExist()
-        inPane(TAG_SIDE, "Agenda").assertIsSelected()
-        inPane(TAG_SIDE, "Calendars").assertHasClickAction()
-        inPane(TAG_SIDE, "Invites (2)").assertHasClickAction()
-        inPane(TAG_CALENDAR, "Month").assertIsSelected()
-        inPane(TAG_CALENDAR, "December 2026").assertExists()
+        inPane(TAG_BAR, "Month").assertIsSelected()
+        inPane(TAG_BAR, "December 2026").assertExists()
         assertTodayIsInLineWithTheToggle()
         ui.onNodeWithText("New event").assertHasClickAction()
         assertTrue(ui.onNodeWithText("New event").bounds().top >= calendar.bottom)
+        assertTheTabsAreInTheSidePane()
     }
 
     @Test
     @Config(qualifiers = PORTRAIT)
-    fun aTallWindowHasTheCalendarOnTopAndInvitesLowerRight() {
+    fun aTallWindowHasTheCalendarAboveTheSidePane() {
         show()
         val side = bounds(TAG_SIDE)
         val calendar = bounds(TAG_CALENDAR)
-        val invites = bounds(TAG_INVITES)
         assertTrue(calendar.bottom <= side.top)
-        assertTrue(calendar.bottom <= invites.top)
-        assertTrue(side.right <= invites.left)
-        assertEquals(1f, side.width / invites.width, 0.05f)
-        assertEquals(1f, calendar.height / side.height, 0.05f)
-        assertEquals(calendar.width, invites.right - side.left, 1f)
-        inPane(TAG_INVITES, "Invites (2)").assertExists()
-        inPane(TAG_INVITES, "Book club").assertHasClickAction()
-        inPane(TAG_SIDE, "Agenda").assertIsSelected()
-        inPane(TAG_SIDE, "Invites (2)").assertDoesNotExist()
+        assertEquals(calendar.left, side.left, 1f)
+        assertEquals(calendar.width, side.width, 1f)
+        assertTrue("The calendar gets the larger part", calendar.height > side.height)
         assertTodayIsInLineWithTheToggle()
         ui.onNodeWithText("New event").assertHasClickAction()
+        assertTheTabsAreInTheSidePane()
     }
 
     @Test
@@ -211,32 +217,59 @@ class CalendarScreenTest {
     fun aSmallReaderKeepsEveryPartWithinReach() {
         show()
         val root = ui.onRoot().bounds()
-        listOf(TAG_CALENDAR, TAG_SIDE, TAG_INVITES).forEach { tag ->
+        listOf(TAG_BAR, TAG_CALENDAR, TAG_SIDE).forEach { tag ->
             val pane = bounds(tag)
             assertTrue("$tag is on screen", pane.width > 0 && pane.height > 0 && pane.bottom <= root.bottom)
         }
-        // The header wraps here. Today still ends the toggle's line.
-        val today = inPane(TAG_CALENDAR, "Today").assertHasClickAction().bounds()
-        val year = inPane(TAG_CALENDAR, "Year").bounds()
-        assertTrue(today.left >= year.right && today.center.y in year.top..year.bottom)
+        assertTodayIsInLineWithTheToggle()
         ui.onNodeWithText("New event").assertHasClickAction()
         ui.onNodeWithText("Settings").assertHasClickAction()
+        assertTheTabsAreInTheSidePane()
+    }
+
+    @Test
+    @Config(qualifiers = SMALL)
+    fun aDayWithoutRoomForTitlesCanStillBeChosen() {
+        show()
+        inPane(TAG_CALENDAR, "Standup").assertDoesNotExist()
+        val day = ui.onNodeWithContentDescription("Thursday, December 31, 2026")
+        day.performClick().assertIsSelected()
+        inPane(TAG_SIDE, "Winter break").assertExists()
+        inPane(TAG_SIDE, "Lunch with Mira").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = LANDSCAPE)
+    fun thePageButtonsTurnTheWeekTimeline() {
+        show()
+        inPane(TAG_BAR, "Week").performClick()
+        val (up, down) = listOf("Previous page", "Next page").map { name ->
+            ui.onNode(hasContentDescription(name) and hasAnyAncestor(hasTestTag(TAG_CALENDAR))).assertIsEnabled()
+        }
+        val top = { inPane(TAG_CALENDAR, "Design review").fetchSemanticsNode().positionInRoot.y }
+        val start = top()
+        repeat(3) { down.performClick() }
+        assertTrue("The timeline moved on", top() < start)
+        down.assertIsNotEnabled()
+        repeat(3) { up.performClick() }
+        assertTrue("The timeline moved back", top() > start)
+        up.assertIsNotEnabled()
     }
 
     private fun agendaEventOpensInBothPanes() {
         show()
         ui.onNodeWithContentDescription("Next").performClick()
-        inPane(TAG_CALENDAR, "January 2027").assertExists()
+        inPane(TAG_BAR, "January 2027").assertExists()
         inPane(TAG_SIDE, "Dentist").tap()
-        inPane(TAG_CALENDAR, "December 2026").assertExists()
+        inPane(TAG_BAR, "December 2026").assertExists()
         inPane(TAG_SIDE, "12 Elm Street").assertExists()
-        inPane(TAG_SIDE, "Back").assertHasClickAction()
+        ui.onNodeWithContentDescription("Back").assertHasClickAction()
         inPane(TAG_SIDE, "Lunch with Mira").assertDoesNotExist()
         pressBack()
         inPane(TAG_SIDE, "12 Elm Street").assertDoesNotExist()
         inPane(TAG_SIDE, "Lunch with Mira").assertExists()
         inPane(TAG_SIDE, "Dentist").tap()
-        inPane(TAG_SIDE, "Back").performClick()
+        ui.onNodeWithContentDescription("Back").performClick()
         inPane(TAG_SIDE, "Lunch with Mira").assertExists()
     }
 
@@ -250,10 +283,10 @@ class CalendarScreenTest {
 
     private fun calendarEventOpensInTheSidePane() {
         show()
-        inPane(TAG_CALENDAR, "Week").performClick().assertIsSelected()
+        inPane(TAG_BAR, "Week").performClick().assertIsSelected()
         inPane(TAG_CALENDAR, "Design review").tap()
         inPane(TAG_SIDE, "Room 4").assertExists()
-        inPane(TAG_CALENDAR, "Week").assertIsSelected()
+        inPane(TAG_BAR, "Week").assertIsSelected()
         pressBack()
         inPane(TAG_SIDE, "Room 4").assertDoesNotExist()
         inPane(TAG_SIDE, "Agenda").assertIsSelected()
@@ -269,12 +302,28 @@ class CalendarScreenTest {
 
     @Test
     @Config(qualifiers = LANDSCAPE)
+    fun aTapInTheMonthTellsAnEventFromItsDay() {
+        show()
+        val day = ui.onNodeWithContentDescription("Saturday, December 26, 2026")
+        inPane(TAG_CALENDAR, "Haircut").performClick()
+        inPane(TAG_SIDE, "Haircut").assertExists()
+        inPane(TAG_SIDE, "Agenda").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Back").performClick()
+        day.assert(!isSelected())
+        day.performTouchInput { click(topCenter + Offset(x = 0f, y = 10f)) }
+        day.assertIsSelected()
+        inPane(TAG_SIDE, "Agenda").assertIsSelected()
+        inPane(TAG_SIDE, "Haircut").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = LANDSCAPE)
     fun aMonthInTheYearViewCanBeOpenedByAScreenReader() {
         show()
-        inPane(TAG_CALENDAR, "Year").performClick()
+        inPane(TAG_BAR, "Year").performClick()
         val march = ui.onNode(hasContentDescription("March", substring = true) and hasAnyAncestor(hasTestTag(TAG_CALENDAR)))
         march.assertHasClickAction().tap()
-        inPane(TAG_CALENDAR, "March 2026").assertExists()
+        inPane(TAG_BAR, "March 2026").assertExists()
     }
 
     @Test
@@ -282,15 +331,15 @@ class CalendarScreenTest {
     fun todayBringsTheCalendarBackFromAnyView() {
         show()
         ui.onNodeWithContentDescription("Previous").performClick().performClick()
-        inPane(TAG_CALENDAR, "October 2026").assertExists()
-        inPane(TAG_CALENDAR, "Today").performClick()
-        inPane(TAG_CALENDAR, "December 2026").assertExists()
-        inPane(TAG_CALENDAR, "Year").performClick().assertIsSelected()
-        inPane(TAG_CALENDAR, "2026").assertExists()
+        inPane(TAG_BAR, "October 2026").assertExists()
+        inPane(TAG_BAR, "Today").performClick()
+        inPane(TAG_BAR, "December 2026").assertExists()
+        inPane(TAG_BAR, "Year").performClick().assertIsSelected()
+        inPane(TAG_BAR, "2026").assertExists()
         ui.onNodeWithContentDescription("Next").performClick()
-        inPane(TAG_CALENDAR, "2027").assertExists()
-        inPane(TAG_CALENDAR, "Today").performClick()
-        inPane(TAG_CALENDAR, "2026").assertExists()
+        inPane(TAG_BAR, "2027").assertExists()
+        inPane(TAG_BAR, "Today").performClick()
+        inPane(TAG_BAR, "2026").assertExists()
     }
 
     @Test
@@ -312,14 +361,16 @@ class CalendarScreenTest {
 
     @Test
     @Config(qualifiers = PORTRAIT)
-    fun answeringAnInvitationClearsItFromTheInbox() {
+    fun answeringAnInvitationClearsItFromTheInvites() {
         show()
-        inPane(TAG_INVITES, "Book club").tap()
+        inPane(TAG_SIDE, "Invites (2)").performClick()
+        inPane(TAG_SIDE, "Book club").tap()
         inPane(TAG_SIDE, "Going?").assertExists()
         inPane(TAG_SIDE, "Yes").tap()
-        inPane(TAG_INVITES, "Book club").assertDoesNotExist()
-        inPane(TAG_INVITES, "Invites (1)").assertExists()
         inPane(TAG_SIDE, "Yes").assertIsSelected()
+        pressBack()
+        inPane(TAG_SIDE, "Invites (1)").assertIsSelected()
+        inPane(TAG_SIDE, "Book club").assertDoesNotExist()
     }
 
     @Test
@@ -351,7 +402,7 @@ class CalendarScreenTest {
         ui.onAllNodes(hasSetTextAction())[0].performTextInput("Picnic")
         ui.onNode(hasText("Starts")).tap()
         ui.onNodeWithText("Start date").assertExists()
-        dayChoice("Wed, Dec 30, 2026").tap()
+        dayChoice("Wednesday, December 30, 2026").tap()
         ui.onNode(hasText("Starts") and hasText("Wed, Dec 30, 2026")).assertExists()
         ui.onNode(hasText("Ends") and hasText("Wed, Dec 30, 2026")).assertExists()
         ui.onNodeWithText("Save").performClick()
@@ -369,7 +420,7 @@ class CalendarScreenTest {
         ui.onNodeWithText("New event").performClick()
         ui.onNode(hasText("Ends")).tap()
         ui.onNodeWithText("End date").assertExists()
-        dayChoice("Mon, Dec 28, 2026").tap()
+        dayChoice("Monday, December 28, 2026").tap()
         ui.onNodeWithText("The event ends before it starts.").assertExists()
         ui.onNodeWithText("Save").assertIsNotEnabled()
     }
@@ -397,12 +448,46 @@ class CalendarScreenTest {
         ui.onNodeWithText("Weekly").performClick().assertIsSelected()
         ui.onNodeWithText("On a date").performClick()
         ui.onNode(hasText("Last day of the series")).tap()
-        dayChoice("Fri, Jan 29, 2027").assertIsSelected()
+        dayChoice("Friday, January 29, 2027").assertIsSelected()
         pressBackInDialog()
         ui.onNodeWithText("The series ends").assertExists()
         pressBackInDialog()
         ui.onNode(hasText("Repeat") and hasText("Every week until", substring = true)).assertExists()
         ui.onNodeWithText("Save").assertHasClickAction()
+    }
+
+    @Test
+    @Config(qualifiers = LANDSCAPE)
+    fun aGuestNeedsAFullEmailAddress() {
+        show()
+        ui.onNodeWithText("New event").performClick()
+        val field = ui.onNode(hasSetTextAction() and hasText("Guests"))
+        val problem = SemanticsMatcher.expectValue(
+            SemanticsProperties.Error,
+            "Enter a full email address, such as name@example.com.",
+        )
+        field.performTextInput("zoe")
+        ui.onNode(problem).assertDoesNotExist()
+        field.performImeAction()
+        ui.onNode(problem).assertExists()
+        field.performTextInput("@example.org")
+        ui.onNode(problem).assertDoesNotExist()
+        field.performImeAction()
+        ui.runOnIdle { assertEquals(listOf("zoe@example.org"), model.state.value.editor?.draft?.guests) }
+        field.assert(!hasText("zoe@example.org"))
+        ui.onNodeWithText("Guests can").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun aTimeZoneIsFoundByItsCity() {
+        show()
+        ui.onNodeWithText("New event").performClick()
+        ui.onNode(hasText("Time zone")).tap()
+        ui.onNode(hasSetTextAction()).performTextInput("new york")
+        ui.onNodeWithText("America/New York", substring = true).tap()
+        ui.onNode(hasText("Time zone") and hasText("America/New York · UTC-05:00")).assertExists()
+        ui.runOnIdle { assertEquals(ZoneId.of("America/New_York"), model.state.value.editor?.draft?.zone) }
     }
 
     private fun aFailedSaveIsToldInTheEditor() {

@@ -28,9 +28,9 @@ Open the root directory in Android Studio or run `./gradlew :app:assembleDebug`.
 
 Riso Calendar is a calendar for e-ink tablets and readers, built on [Riso Compose](https://github.com/hbmartin/Riso-Compose). It shows the calendars of the accounts already on the device, such as Google, through Android's calendar storage. The app has no sign-in of its own and no Internet permission. The account's own sync delivers changes, invitations and answers.
 
-- **Layout.** A wide window puts the side pane on the left third and the calendar on the right two thirds. A tall window puts the calendar on the top half, the side pane on the lower left and the invitations inbox on the lower right.
+- **Layout.** The calendar comes first. A wide window puts it on the left two thirds with the side pane on the right. A tall window puts it on top with the side pane below. The bar above both names the period and holds the view controls. Search, Settings and **New event** are below both.
 - **Calendar.** Week, Month and Year views, previous and next, and a Today button in line with the view toggle.
-- **Side pane.** The upcoming agenda, the list of calendars, the invitations inbox, search and the detail of the selected event. Selecting an event anywhere shows it in the calendar and opens its detail. Back closes the detail first.
+- **Side pane.** Tabs for the upcoming agenda, the list of calendars and the invitations inbox. Search and the detail of the selected event take their place while they are open. Selecting an event anywhere shows it in the calendar and opens its detail. Back closes the detail first.
 - **Events.** Create, edit and delete events, with guests, repeat schedules, reminders, time zone, availability and visibility. Answer invitations with Yes, Maybe or No.
 - **Calendars.** Show or hide each calendar and give it one of the Riso colors. Each calendar also has a shape mark, so calendars stay apart on black-and-white screens.
 - **Reminders and widgets.** Optional reminder pop-ups, and Agenda, Month and Today widgets for the home screen.

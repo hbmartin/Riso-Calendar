@@ -9,14 +9,12 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import me.haroldmartin.riso.RisoButton
-import me.haroldmartin.riso.RisoButtonEmphasis
 import me.haroldmartin.riso.RisoOptionGroup
 import me.haroldmartin.riso.RisoStepper
 import me.haroldmartin.riso.RisoTheme
+import me.haroldmartin.riso.RisoToggleButton
+import me.haroldmartin.riso.RisoValueRow
 import me.haroldmartin.risocalendar.R
 import me.haroldmartin.risocalendar.data.DAYS_IN_WEEK
 import me.haroldmartin.risocalendar.data.Frequency
@@ -24,7 +22,6 @@ import me.haroldmartin.risocalendar.data.Recurrence
 import me.haroldmartin.risocalendar.data.Repeat
 import me.haroldmartin.risocalendar.data.RepeatEnd
 import me.haroldmartin.risocalendar.data.WORK_DAYS
-import me.haroldmartin.risocalendar.ui.PagedColumn
 import java.time.format.TextStyle
 
 @Composable
@@ -52,11 +49,7 @@ private fun Frequency.unit(): Int = when (this) {
 internal fun RepeatPage(form: EditorForm, modifier: Modifier = Modifier) {
     val draft = form.editor.draft
     val rule = draft.recurrence
-    PagedColumn(
-        paging = form.paging,
-        modifier = modifier,
-        spacing = Arrangement.spacedBy(RisoTheme.spacing.medium),
-    ) {
+    FormScroll(form, modifier) {
         Text(repeatLabel(draft.repeat, form.board.formats), style = RisoTheme.typography.label)
         if (draft.repeat is Repeat.Raw) {
             Text(stringResource(R.string.repeat_kept), style = RisoTheme.typography.supporting)
@@ -94,7 +87,7 @@ private fun ColumnScope.RuleFields(rule: Recurrence, form: EditorForm) {
     )
     val end = rule.end
     if (end is RepeatEnd.Until) {
-        FieldRow(
+        RisoValueRow(
             label = stringResource(R.string.repeat_end_date),
             value = form.board.formats.full.format(end.date),
             onClick = { form.onPage(EditorPage.RepeatUntil) },
@@ -109,7 +102,7 @@ private fun ColumnScope.RuleFields(rule: Recurrence, form: EditorForm) {
             valueFormatter = { resources.getQuantityString(R.plurals.times, it, it) },
         )
     }
-    if (Problem.RepeatEndsBeforeStart in form.editor.problems()) ProblemText(R.string.problem_repeat_ends_first)
+    ProblemText(Problem.RepeatEndsBeforeStart, form)
 }
 
 // With no day chosen a weekly event repeats on the weekday it starts on, so that day shows as chosen.
@@ -125,25 +118,15 @@ private fun Weekdays(rule: Recurrence, form: EditorForm, modifier: Modifier = Mo
         verticalArrangement = Arrangement.spacedBy(RisoTheme.spacing.extraSmall),
     ) {
         ordered.forEach { day ->
-            val isOn = day in chosen
-            DayToggle(
-                label = day.getDisplayName(TextStyle.SHORT, locale),
-                isOn = isOn,
-                onClick = { form.onChange { it.onWeekdays(if (isOn) chosen - day else chosen + day) } },
-            )
+            RisoToggleButton(
+                checked = day in chosen,
+                onCheckedChange = { isOn ->
+                    form.onChange { it.onWeekdays(if (isOn) chosen + day else chosen - day) }
+                },
+            ) { Text(day.getDisplayName(TextStyle.SHORT, locale)) }
         }
         RisoButton(onClick = { form.onChange { it.onWeekdays(WORK_DAYS) } }) {
             Text(stringResource(R.string.weekdays))
         }
     }
-}
-
-@Composable
-private fun DayToggle(label: String, isOn: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    RisoButton(
-        onClick = onClick,
-        modifier = modifier.semantics { selected = isOn },
-        role = Role.Checkbox,
-        emphasis = if (isOn) RisoButtonEmphasis.Strong else RisoButtonEmphasis.Standard,
-    ) { Text(label) }
 }

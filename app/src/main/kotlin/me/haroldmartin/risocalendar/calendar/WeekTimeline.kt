@@ -2,11 +2,8 @@ package me.haroldmartin.risocalendar.calendar
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -15,21 +12,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import me.haroldmartin.riso.RisoTheme
-import me.haroldmartin.risocalendar.R
+import me.haroldmartin.riso.risoClickable
 import me.haroldmartin.risocalendar.data.EventInstance
 import me.haroldmartin.risocalendar.data.MINUTES_IN_DAY
 import me.haroldmartin.risocalendar.data.Rsvp
@@ -37,12 +29,9 @@ import me.haroldmartin.risocalendar.data.TimeSlot
 import me.haroldmartin.risocalendar.data.placeInColumns
 import me.haroldmartin.risocalendar.data.slotOn
 import me.haroldmartin.risocalendar.data.startAt
-import me.haroldmartin.risocalendar.ui.CalendarMark
 import me.haroldmartin.risocalendar.ui.hourLabel
-import me.haroldmartin.risocalendar.ui.tappable
 import java.time.LocalDate
 
-private val BLOCK_MARK = 9.dp
 private const val LEGIBLE_MINUTES = 30
 
 // Blocks shorter than this have room for a title only.
@@ -96,7 +85,7 @@ internal fun DayColumn(
                     drawLine(color = outline, start = Offset(0f, y), end = Offset(size.width, y), strokeWidth = width)
                 }
             }
-            .tappable(role = null) { onAction(Nav.Day(day)) },
+            .risoClickable { onAction(Nav.Day(day)) },
     ) {
         placed.forEach { item ->
             val width = maxWidth / item.columns
@@ -136,17 +125,11 @@ internal fun EventBlock(
             .padding(1.dp)
             .background(if (isSolid) look.color else colors.background)
             .border(frame, colors.outline)
-            .tappable { onAction(Pick.Open(event, isRevealed = false)) }
+            .risoClickable(role = Role.Button) { onAction(Pick.Open(event, isRevealed = false)) }
             .clipToBounds()
             .padding(horizontal = CELL_PADDING * 2, vertical = CELL_PADDING),
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(CELL_PADDING * 2),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(BLOCK_MARK)) { CalendarMark(look, size = BLOCK_MARK, outline = ink) }
-            Text(text = blockTitle(event), color = ink, style = blockStyle(event), maxLines = 1, softWrap = false)
-        }
+        EventLabel(event = event, board = board, ink = ink, title = titleOf(event, isFlagged = true))
         if (!event.isAllDay && !isBrief) {
             Text(
                 text = board.formats.time.format(event.startAt(board.state.zone)),
@@ -158,18 +141,3 @@ internal fun EventBlock(
         }
     }
 }
-
-@Composable
-@ReadOnlyComposable
-private fun blockTitle(event: EventInstance): String {
-    val title = event.title.ifBlank { stringResource(R.string.no_title) }
-    val isWaiting = event.rsvp == Rsvp.Invited || event.rsvp == Rsvp.Tentative
-    return if (isWaiting) stringResource(R.string.unanswered, title) else title
-}
-
-@Composable
-@ReadOnlyComposable
-private fun blockStyle(event: EventInstance): TextStyle = RisoTheme.typography.supporting.copy(
-    fontWeight = FontWeight.Medium,
-    textDecoration = if (event.rsvp == Rsvp.Declined) TextDecoration.LineThrough else TextDecoration.None,
-)

@@ -7,8 +7,8 @@ import com.android.tools.screenshot.PreviewTest
 import me.haroldmartin.riso.RisoColors
 import me.haroldmartin.riso.RisoPaging
 import me.haroldmartin.riso.RisoScaffold
-import me.haroldmartin.riso.RisoTheme
 import me.haroldmartin.riso.RisoThemeDefaults
+import me.haroldmartin.riso.RisoTopBar
 import me.haroldmartin.risocalendar.Platform
 import me.haroldmartin.risocalendar.calendar.Access
 import me.haroldmartin.risocalendar.calendar.CalendarScreen
@@ -16,6 +16,7 @@ import me.haroldmartin.risocalendar.calendar.CalendarState
 import me.haroldmartin.risocalendar.calendar.Loaded
 import me.haroldmartin.risocalendar.calendar.Notice
 import me.haroldmartin.risocalendar.calendar.PaneTab
+import me.haroldmartin.risocalendar.calendar.Prompt
 import me.haroldmartin.risocalendar.calendar.ScreenLinks
 import me.haroldmartin.risocalendar.calendar.SearchState
 import me.haroldmartin.risocalendar.calendar.board
@@ -40,6 +41,7 @@ import me.haroldmartin.risocalendar.settings.Status
 import me.haroldmartin.risocalendar.settings.UpdateSettings
 import me.haroldmartin.risocalendar.settings.ViewMode
 import me.haroldmartin.risocalendar.settings.ViewOptions
+import me.haroldmartin.risocalendar.ui.AppTheme
 import me.haroldmartin.risocalendar.ui.formats
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -76,7 +78,7 @@ private fun Calendar(
     colors: RisoColors = RisoThemeDefaults.colors,
 ) {
     val locale = LocalConfiguration.current.locales[0]
-    RisoTheme(colors = colors) {
+    AppTheme(colors) {
         val links = ScreenLinks(RisoPaging(), onAction = {}, onUpdate = {}, onSettings = {}, platform = NoPlatform)
         CalendarScreen(board(state, settings, formats(locale, is24Hour = false)), links)
     }
@@ -86,6 +88,7 @@ private fun Calendar(
 @Preview(name = "Landscape", widthDp = 1280, heightDp = 900, locale = "en")
 @Preview(name = "Portrait", widthDp = 900, heightDp = 1280, locale = "en")
 @Preview(name = "SmallPortrait", widthDp = 540, heightDp = 720, locale = "en")
+@Preview(name = "Phone", widthDp = 360, heightDp = 640, locale = "en")
 @Composable
 private fun Month() {
     Calendar(sample(ViewMode.Month), Settings(view = ViewOptions(isWeekNumberShown = true)))
@@ -121,6 +124,20 @@ private fun Detail() {
 @Composable
 private fun Side() {
     Calendar(sample(ViewMode.Month).copy(tab = PaneTab.Calendars), Settings(hidden = setOf(HIDDEN_CALENDAR)))
+}
+
+@PreviewTest
+@Preview(name = "Invites", widthDp = 540, heightDp = 720, locale = "en")
+@Composable
+private fun Inbox() {
+    Calendar(sample(ViewMode.Month).copy(tab = PaneTab.Invites, notice = Notice.AnswerFailed))
+}
+
+@PreviewTest
+@Preview(name = "Discard", widthDp = 900, heightDp = 700, locale = "en")
+@Composable
+private fun Question() {
+    Calendar(sample(ViewMode.Month).copy(prompt = Prompt.Discard))
 }
 
 @PreviewTest
@@ -163,7 +180,7 @@ private fun draft(state: CalendarState): EditorState {
 private fun Editor(page: EditorPage = EditorPage.Form, notice: Notice? = null) {
     val state = sample(ViewMode.Month).copy(notice = notice)
     val locale = LocalConfiguration.current.locales[0]
-    RisoTheme {
+    AppTheme(RisoThemeDefaults.colors) {
         val links = ScreenLinks(RisoPaging(), onAction = {}, onUpdate = {}, onSettings = {}, platform = NoPlatform)
         val board = board(state, Settings(), formats(locale, is24Hour = false))
         EditorDialog(editor = draft(state), board = board, links = links, start = page)
@@ -208,14 +225,22 @@ private fun EditorRepeat() {
 }
 
 @PreviewTest
+@Preview(name = "Zone", widthDp = 540, heightDp = 720, locale = "en")
+@Composable
+private fun EditorZone() {
+    Editor(EditorPage.Zone)
+}
+
+@PreviewTest
 @Preview(name = "Ink", widthDp = 400, heightDp = 840, locale = "en")
 @Preview(name = "Large", widthDp = 360, heightDp = 700, locale = "ar", fontScale = 2f)
 @Composable
 private fun Preferences() {
-    RisoTheme(colors = RisoThemeDefaults.darkColors) {
-        RisoScaffold(primaryPane = {
-            SettingsScreen(SettingsState(status = Status.Ready), {}, {}, {})
-        })
+    AppTheme(RisoThemeDefaults.darkColors) {
+        RisoScaffold(
+            topBar = { RisoTopBar(title = "Settings", onBack = {}) },
+            primaryPane = { SettingsScreen(SettingsState(status = Status.Ready), {}, {}) },
+        )
     }
 }
 
@@ -224,7 +249,7 @@ private fun Preferences() {
 @Preview(name = "Large", widthDp = 360, heightDp = 700, locale = "ar", fontScale = 2f)
 @Composable
 private fun Updates() {
-    RisoTheme {
+    AppTheme(RisoThemeDefaults.colors) {
         RisoScaffold(primaryPane = { UpdateSettings(SettingsExtras(version = "1.2.3")) })
     }
 }

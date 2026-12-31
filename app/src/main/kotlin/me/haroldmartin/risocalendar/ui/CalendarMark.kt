@@ -1,9 +1,13 @@
 package me.haroldmartin.risocalendar.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -11,10 +15,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import me.haroldmartin.riso.RisoPaletteColor
+import me.haroldmartin.riso.RisoTheme
 
 /** The outline that stands for a calendar where its color cannot be told apart. */
 internal enum class MarkShape { Circle, Diamond, Square, TriangleUp, TriangleDown, Hexagon, Bar, Cross, Ring }
@@ -42,7 +46,7 @@ internal fun RisoPaletteColor.markShape(): MarkShape = when (this) {
 /** The look of a calendar named [name] that uses this palette color. */
 internal fun RisoPaletteColor.look(name: String): CalendarLook = CalendarLook(
     color = color,
-    onColor = if (color.luminance() > HALF) Color.Black else Color.White,
+    onColor = contentColor,
     shape = markShape(),
     name = name,
 )
@@ -86,5 +90,18 @@ internal fun CalendarMark(
         val path = look.shape.path(this.size)
         drawPath(path = path, color = look.color)
         drawPath(path = path, color = outline, style = Stroke(1.dp.toPx()))
+    }
+}
+
+/** A calendar's mark and its name. */
+@Composable
+internal fun CalendarName(look: CalendarLook, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(RisoTheme.spacing.small),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CalendarMark(look)
+        Text(look.name)
     }
 }

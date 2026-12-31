@@ -16,8 +16,8 @@ internal data class ScreenLinks(
 /** Names the side pane for tests. */
 internal const val TAG_SIDE = "side-pane"
 
-/** Names the calendar view and its header for tests. */
+/** Names the calendar view for tests. */
 internal const val TAG_CALENDAR = "calendar-pane"
 
-/** Names the invitations inbox of the tall layout for tests. */
-internal const val TAG_INVITES = "invites-pane"
+/** Names the bar above the calendar for tests. */
+internal const val TAG_BAR = "calendar-bar"

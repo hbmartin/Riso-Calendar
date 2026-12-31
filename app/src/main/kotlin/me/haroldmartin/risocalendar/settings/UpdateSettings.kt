@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import me.haroldmartin.riso.RisoActionRow
+import me.haroldmartin.riso.RisoSectionHeading
 import me.haroldmartin.riso.RisoTheme
 import me.haroldmartin.risocalendar.R
 
@@ -30,7 +31,7 @@ internal fun UpdateSettings(extras: SettingsExtras) {
     var isBrowserMissing by rememberSaveable { mutableStateOf(false) }
     val input = LocalInputModeManager.current
     Column(verticalArrangement = Arrangement.spacedBy(RisoTheme.spacing.medium)) {
-        Text(stringResource(R.string.updates_section), style = RisoTheme.typography.title)
+        RisoSectionHeading(stringResource(R.string.updates_section))
         if (extras.version.isNotBlank()) Text(stringResource(R.string.installed_version, extras.version))
         RisoActionRow(onClick = { isBrowserMissing = !extras.onReleases() }) {
             Text(stringResource(R.string.check_for_updates))

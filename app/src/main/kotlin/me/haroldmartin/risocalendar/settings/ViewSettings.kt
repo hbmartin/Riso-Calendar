@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import me.haroldmartin.riso.RisoOptionGroup
+import me.haroldmartin.riso.RisoSectionHeading
 import me.haroldmartin.riso.RisoStepper
 import me.haroldmartin.riso.RisoSwitchRow
 import me.haroldmartin.riso.RisoTheme
@@ -19,7 +20,7 @@ private const val LAST_HOUR = 23
 @Composable
 internal fun ViewSettings(options: ViewOptions, isEnabled: Boolean, onEdit: ((ViewOptions) -> ViewOptions) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(RisoTheme.spacing.medium)) {
-        Text(stringResource(R.string.view_section), style = RisoTheme.typography.title)
+        RisoSectionHeading(stringResource(R.string.view_section))
         RisoOptionGroup(
             options = WeekStart.entries,
             selected = options.weekStart,

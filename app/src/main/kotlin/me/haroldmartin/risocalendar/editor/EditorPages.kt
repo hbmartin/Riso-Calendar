@@ -1,6 +1,8 @@
 package me.haroldmartin.risocalendar.editor
 
 import androidx.compose.runtime.Composable
+import me.haroldmartin.riso.RisoDatePicker
+import me.haroldmartin.riso.RisoTimePicker
 import me.haroldmartin.risocalendar.data.EventDraft
 import me.haroldmartin.risocalendar.data.RepeatEnd
 import java.time.LocalDate
@@ -21,8 +23,8 @@ internal fun EditorPageContent(page: EditorPage, form: EditorForm) {
             old.startingOn(day, target)
         }
         EditorPage.EndDate -> DateStep(draft.end.toLocalDate(), page, form) { old, day -> old.endingOn(day) }
-        EditorPage.StartTime -> TimePage(draft.start.toLocalTime(), form, onStart)
-        EditorPage.EndTime -> TimePage(draft.end.toLocalTime(), form, onEnd)
+        EditorPage.StartTime -> TimeStep(draft.start.toLocalTime(), form, onStart)
+        EditorPage.EndTime -> TimeStep(draft.end.toLocalTime(), form, onEnd)
         EditorPage.Zone -> ZonePage(form)
         EditorPage.Repeat -> RepeatPage(form)
         EditorPage.RepeatUntil -> DateStep(until, page, form) { old, day -> old.endingRepeatOn(day) }
@@ -36,13 +38,24 @@ private fun EventDraft.endingRepeatOn(day: LocalDate): EventDraft =
 // Picking a day is the whole choice, so it also turns back to the page the date belongs to.
 @Composable
 private fun DateStep(day: LocalDate, page: EditorPage, form: EditorForm, edit: (EventDraft, LocalDate) -> EventDraft) {
-    DatePage(
-        selected = day,
-        board = form.board,
-        paging = form.paging,
-        onPick = { picked ->
+    RisoDatePicker(
+        date = day,
+        onDateChange = { picked ->
             form.onChange { edit(it, picked) }
             form.onPage(page.parent())
         },
+        today = form.board.state.today,
+        firstDayOfWeek = form.board.weekStart,
+        paging = form.paging,
+    )
+}
+
+@Composable
+private fun TimeStep(time: LocalTime, form: EditorForm, onPick: (LocalTime) -> Unit) {
+    RisoTimePicker(
+        time = time,
+        onTimeChange = onPick,
+        is24Hour = form.board.formats.is24Hour,
+        paging = form.paging,
     )
 }

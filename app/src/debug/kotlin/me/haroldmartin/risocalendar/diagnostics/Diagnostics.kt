@@ -89,7 +89,7 @@ private fun Inspector(dimensions: String, paging: RisoPaging, close: () -> Unit)
         }
         key(fixture, reset) {
             when (fixture) {
-                Fixture.ReadFailure, Fixture.WriteFailure -> FailureExample(fixture) { fixture = Fixture.Empty }
+                Fixture.ReadFailure, Fixture.WriteFailure -> FailureExample(fixture)
                 Fixture.Empty, Fixture.Long, Fixture.RTL -> PagingExample(fixture, paging)
             }
         }
@@ -98,7 +98,7 @@ private fun Inspector(dimensions: String, paging: RisoPaging, close: () -> Unit)
 
 // This preview never talks to the application's DataStore.
 @Composable
-private fun FailureExample(fixture: Fixture, close: () -> Unit) {
+private fun FailureExample(fixture: Fixture) {
     val error = if (fixture == Fixture.ReadFailure) Status.ReadError else Status.WriteError
     var preview by remember { mutableStateOf(SettingsState(status = error)) }
     // Retry switches this isolated preview to the ready state.
@@ -106,7 +106,6 @@ private fun FailureExample(fixture: Fixture, close: () -> Unit) {
         state = preview,
         onUpdate = { edit -> preview = SettingsState(edit(preview.settings), Status.Ready) },
         onRetry = { preview = preview.copy(status = Status.Ready) },
-        onBack = close,
     )
 }
 

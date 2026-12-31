@@ -89,6 +89,7 @@ private fun Calendar(
 @Preview(name = "Portrait", widthDp = 900, heightDp = 1280, locale = "en")
 @Preview(name = "SmallPortrait", widthDp = 540, heightDp = 720, locale = "en")
 @Preview(name = "Phone", widthDp = 360, heightDp = 640, locale = "en")
+@Preview(name = "PhoneLandscape", widthDp = 800, heightDp = 360, locale = "en")
 @Composable
 private fun Month() {
     Calendar(sample(ViewMode.Month), Settings(view = ViewOptions(isWeekNumberShown = true)))

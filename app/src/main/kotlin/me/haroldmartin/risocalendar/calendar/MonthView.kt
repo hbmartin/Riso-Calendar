@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import me.haroldmartin.riso.RisoDayCell
 import me.haroldmartin.riso.RisoMonthGrid
@@ -45,9 +46,13 @@ private const val MAX_MARKS = 5
 // What a day cell keeps around its number and its content.
 private val CELL_FRAME = 14.dp
 
-// What fits under a day's number: titles by their lines, or else marks. Without room for either, the marks go over the
-// lower edge of the number.
-private data class CellRoom(val lines: Int, val marks: Int, val isBelowNumber: Boolean)
+// How much taller than its number a cell has to be for marks along its lower edge to leave the digits clear.
+private val EDGE_ROOM = 10.dp
+
+private enum class MarkPlace { BelowNumber, LowerEdge, BesideNumber }
+
+// What fits in a cell with its number: titles by their lines, or else marks, wherever they cover no digits.
+private data class CellRoom(val lines: Int, val marks: Int, val place: MarkPlace, val besideNumber: Dp)
 
 /** A month as whole weeks, each day naming as many of its events as fit. */
 @Composable
@@ -69,10 +74,19 @@ internal fun MonthView(board: Board, onAction: (CalendarAction) -> Unit, modifie
         val height = (maxHeight - lineHeight) / WEEKS_SHOWN - numberHeight - CELL_FRAME
         val isNumbered = board.settings.view.isWeekNumberShown
         val width = maxWidth / (if (isNumbered) DAYS_IN_WEEK + 1 else DAYS_IN_WEEK)
+        val place = when {
+            height >= MARK_SIZE -> MarkPlace.BelowNumber
+            height + CELL_FRAME >= EDGE_ROOM -> MarkPlace.LowerEdge
+            else -> MarkPlace.BesideNumber
+        }
+        // The number stands in the middle, in about as much width as its line has height.
+        val besideNumber = (width + numberHeight) / 2
+        val markWidth = if (place == MarkPlace.BesideNumber) width - besideNumber else width
         val room = CellRoom(
             lines = (height / lineHeight).toInt(),
-            marks = (width / (MARK_SIZE + CELL_PADDING)).toInt().coerceIn(1, MAX_MARKS),
-            isBelowNumber = height >= MARK_SIZE,
+            marks = (markWidth / (MARK_SIZE + CELL_PADDING)).toInt().coerceIn(1, MAX_MARKS),
+            place = place,
+            besideNumber = besideNumber,
         )
         RisoMonthGrid(
             month = month,
@@ -111,13 +125,17 @@ private fun MonthDay(
             selected = date == state.selectedDay,
             today = date == state.today,
             adjacent = YearMonth.from(date) != YearMonth.from(state.anchor),
-            content = content.takeIf { room.isBelowNumber },
+            content = content.takeIf { room.place == MarkPlace.BelowNumber },
         )
-        if (!room.isBelowNumber) {
+        if (room.place != MarkPlace.BelowNumber) {
             Marks(
                 events = board.fitting(events, room.marks),
                 board = board,
-                modifier = Modifier.wrapContentSize(Alignment.BottomCenter),
+                modifier = if (room.place == MarkPlace.LowerEdge) {
+                    Modifier.wrapContentSize(Alignment.BottomCenter)
+                } else {
+                    Modifier.wrapContentSize(Alignment.CenterStart).padding(start = room.besideNumber)
+                },
                 isFilled = date == state.selectedDay,
             )
         }

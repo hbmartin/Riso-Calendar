@@ -21,6 +21,9 @@ internal val INTERVALS = 1..MAX_INTERVAL
 /** How many times a series may be set to happen. */
 internal val COUNTS = 1..MAX_COUNT
 
+// From the first minute of a day to its last.
+private val LAST_MINUTE = Duration.ofDays(1).minusMinutes(1)
+
 private val EMAIL = Regex("""[^@\s]+@[^@\s]+\.[^@\s]+""")
 
 /**
@@ -60,15 +63,30 @@ internal fun EventDraft.startingOn(date: LocalDate, target: EditTarget? = null):
         .copy(chosenDays = chosen.copy(anchor = anchor).takeIf { it.days.isNotEmpty() && !isBack })
 }
 
-/** Starts the event at [time] on the same day. */
-internal fun EventDraft.startingAtTime(time: LocalTime, target: EditTarget? = null): EventDraft =
-    startingAt(start.toLocalDate().atTime(time), target)
+/** Starts the event at [time], on the day that [withClock] finds for it. */
+internal fun EventDraft.startingAtTime(time: LocalTime, target: EditTarget? = null): EventDraft {
+    val moment = start.withClock(time)
+    val isSameDay = moment.toLocalDate() == start.toLocalDate()
+    return (if (isSameDay) this else startingOn(moment.toLocalDate(), target)).startingAt(moment, target)
+}
 
 /** Ends the event on [date]. */
 internal fun EventDraft.endingOn(date: LocalDate): EventDraft = copy(end = date.atTime(end.toLocalTime()))
 
-/** Ends the event at [time]. */
-internal fun EventDraft.endingAtTime(time: LocalTime): EventDraft = copy(end = end.toLocalDate().atTime(time))
+/** Ends the event at [time], on the day that [withClock] finds for it. */
+internal fun EventDraft.endingAtTime(time: LocalTime): EventDraft = copy(end = end.withClock(time))
+
+// The same day with the clock at the hour and minute of [time]. The seconds stay, because no one gets to see them.
+// Only the time picker's one-minute buttons lead from 23:59 to 00:00 or back. They mean a minute later or earlier,
+// which is on another day.
+private fun LocalDateTime.withClock(time: LocalTime): LocalDateTime {
+    val sameDay = withHour(time.hour).withMinute(time.minute)
+    return when (Duration.between(this, sameDay)) {
+        LAST_MINUTE.negated() -> sameDay.plusDays(1)
+        LAST_MINUTE -> sameDay.minusDays(1)
+        else -> sameDay
+    }
+}
 
 /** The repeat rule being edited, when the event repeats on a schedule this editor understands. */
 internal val EventDraft.recurrence: Recurrence? get() = (repeat as? Repeat.Rule)?.recurrence

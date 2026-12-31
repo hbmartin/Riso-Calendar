@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import me.haroldmartin.riso.RisoButton
 import me.haroldmartin.riso.RisoFloatingActionButton
@@ -36,12 +37,15 @@ import me.haroldmartin.risocalendar.R
 import me.haroldmartin.risocalendar.settings.ViewMode
 import me.haroldmartin.risocalendar.settings.label
 
-// The calendar's share of the window beside the side pane and above it. It gives up a little of the usual two thirds
-// where that keeps the side pane's tabs on one line.
+// The calendar's share of the window beside the side pane and above it. It gives up some of the usual two thirds where
+// that keeps the side pane's tabs on one line. In a short window it gives up more, because stacked tabs would leave the
+// list below them no room.
 private const val WIDE_SHARE = 2f / 3
 private const val WIDE_SHARE_MIN = 0.6f
+private const val SHORT_SHARE_MIN = 0.4f
 private const val TALL_SHARE = 0.55f
 private val TABS_WIDTH = 360.dp
+private val SHORT_HEIGHT = 480.dp
 
 // The view toggle's width, and the window width below which it takes a line of its own together with Today.
 private val TOGGLE_WIDTH = 336.dp
@@ -74,15 +78,16 @@ internal fun CalendarScreen(board: Board, links: ScreenLinks, modifier: Modifier
         paging = links.paging,
         topBar = { if (isReady) CalendarBar(board, links.onAction) },
         bottomBar = { BottomBar(links, isReady) },
-        primaryPaneFraction = if (isWide) {
-            (1 - TABS_WIDTH / window.width).coerceIn(WIDE_SHARE_MIN, WIDE_SHARE)
-        } else {
-            TALL_SHARE
-        },
+        primaryPaneFraction = if (isWide) wideShare(window) else TALL_SHARE,
         maxContentWidth = if (isReady) Dp.Infinity else Dp.Unspecified,
         secondaryPane = if (isReady) ({ SidePane(board, links) }) else null,
     )
     state.prompt?.let { PromptDialog(it, links.onAction) }
+}
+
+private fun wideShare(window: DpSize): Float {
+    val least = if (window.height < SHORT_HEIGHT) SHORT_SHARE_MIN else WIDE_SHARE_MIN
+    return (1 - TABS_WIDTH / window.width).coerceIn(least, WIDE_SHARE)
 }
 
 @Composable

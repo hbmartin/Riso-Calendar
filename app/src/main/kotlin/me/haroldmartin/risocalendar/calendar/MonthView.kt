@@ -44,6 +44,7 @@ internal val CELL_PADDING = 2.dp
 internal const val WEEKS_SHOWN = 6
 
 private val MARK_SIZE = 9.dp
+private val OPEN_FRAME = 1.dp
 private const val MAX_MARKS = 5
 
 // What a day cell keeps above and below its number and its content, and at their sides.
@@ -57,7 +58,7 @@ private enum class MarkPlace { BelowNumber, LowerEdge, BesideNumber }
 
 // What fits in a cell with its number: titles by their lines, or else marks. They cover the digits only in a cell too
 // small to show them anywhere else.
-private data class CellRoom(val lines: Int, val marks: Int, val place: MarkPlace, val besideNumber: Dp)
+private data class CellRoom(val lines: Int, val markWidth: Dp, val place: MarkPlace, val besideNumber: Dp)
 
 /** A month as whole weeks, each day naming as many of its events as fit. */
 @Composable
@@ -84,16 +85,17 @@ internal fun MonthView(board: Board, onAction: (CalendarAction) -> Unit, modifie
         val width = with(LocalDensity.current) { (constraints.maxWidth / columns).toDp() }
         // The number stands in the middle, so half of what it leaves is beside it.
         val beside = (width - numberWidth) / 2
+        val gap = (beside - MARK_SIZE).coerceIn(0.dp, CELL_PADDING)
         val (place, markWidth) = when {
             height >= MARK_SIZE -> MarkPlace.BelowNumber to width - CELL_SIDES
-            height + CELL_FRAME < EDGE_ROOM && beside >= MARK_SIZE -> MarkPlace.BesideNumber to beside
+            height + CELL_FRAME < EDGE_ROOM && beside >= MARK_SIZE -> MarkPlace.BesideNumber to beside - gap
             else -> MarkPlace.LowerEdge to width
         }
         val room = CellRoom(
             lines = (height / lineHeight).toInt(),
-            marks = (markWidth / (MARK_SIZE + CELL_PADDING)).toInt().coerceIn(1, MAX_MARKS),
+            markWidth = markWidth,
             place = place,
-            besideNumber = width - beside + (beside - MARK_SIZE).coerceIn(0.dp, CELL_PADDING),
+            besideNumber = width - beside + gap,
         )
         RisoMonthGrid(
             month = month,
@@ -136,7 +138,7 @@ private fun MonthDay(
         )
         if (room.place != MarkPlace.BelowNumber) {
             Marks(
-                events = board.fitting(events, room.marks),
+                events = board.marked(events, room.markWidth),
                 board = board,
                 modifier = if (room.place == MarkPlace.LowerEdge) {
                     Modifier.wrapContentSize(Alignment.BottomCenter)
@@ -156,6 +158,14 @@ private fun Board.fitting(events: List<EventInstance>, limit: Int): List<EventIn
     return if (open == null || open in head || head.isEmpty()) head else head.dropLast(1) + open
 }
 
+// The events whose marks fit side by side in [width]. The open event's mark also needs its frame.
+private fun Board.marked(events: List<EventInstance>, width: Dp): List<EventInstance> {
+    val free = if (events.any(::isOpen)) width - OPEN_FRAME * 2 else width
+    // There is one gap fewer than there are marks.
+    val count = ((free + CELL_PADDING) / (MARK_SIZE + CELL_PADDING)).toInt()
+    return fitting(events, count.coerceIn(1, MAX_MARKS))
+}
+
 @Composable
 private fun DayEvents(
     events: List<EventInstance>,
@@ -165,7 +175,7 @@ private fun DayEvents(
 ) {
     val named = board.fitting(events, if (events.size <= room.lines) room.lines else room.lines - 1)
     if (named.isEmpty()) {
-        Marks(board.fitting(events, room.marks), board, Modifier.fillMaxWidth())
+        Marks(board.marked(events, room.markWidth), board, Modifier.fillMaxWidth())
     } else {
         named.forEach { event ->
             val isOpen = board.isOpen(event)
@@ -201,7 +211,11 @@ private fun Marks(
             val isOpen = board.isOpen(event)
             CalendarMark(
                 look = board.look(event),
-                modifier = (if (isOpen) Modifier.background(ink).padding(1.dp) else Modifier).testTag(TAG_MARK),
+                modifier = if (isOpen) {
+                    Modifier.background(ink).padding(OPEN_FRAME).testTag(TAG_OPEN_MARK)
+                } else {
+                    Modifier.testTag(TAG_MARK)
+                },
                 size = MARK_SIZE,
                 outline = if (isOpen) paper else ink,
             )

@@ -24,3 +24,6 @@ internal const val TAG_BAR = "calendar-bar"
 
 /** Names an event's mark in a month without room for titles for tests. */
 internal const val TAG_MARK = "event-mark"
+
+/** Names the open event's mark, which has a frame, for tests. */
+internal const val TAG_OPEN_MARK = "open-event-mark"

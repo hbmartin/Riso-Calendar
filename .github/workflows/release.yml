@@ -104,11 +104,27 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber ./*.apk ./*.sha256
           # A tag with a suffix, such as v1.2.3-beta, stays a pre-release.
           if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+(\.[0-9]+)+$ ]]; then
-            # Releases can be approved in any order. The highest version is the latest.
-            published="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
-              --limit 100 --json tagName --jq '.[].tagName')"
-            highest="$(printf '%s\n' "$published" "$GITHUB_REF_NAME" | sort --version-sort | tail -n 1)"
-            latest=false
-            if [[ "$highest" == "$GITHUB_REF_NAME" ]]; then latest=true; fi
-            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest="$latest"
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest=false
+          fi
+  # Releases can be approved in any order, so this looks at all of them and marks the highest version as the latest.
+  latest:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    # All releases share this group. A waiting job may be dropped for a newer one, which reads every release again.
+    concurrency:
+      group: latest-release
+      cancel-in-progress: false
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name')"
+          highest="$(grep -E '^v[0-9]+(\.[0-9]+)+$' <<< "$releases" | sort --version-sort | tail -n 1)"
+          # There is none while every release so far is a pre-release.
+          if [[ -n "$highest" ]]; then
+            gh release edit "$highest" --repo "$GITHUB_REPOSITORY" --latest
           fi

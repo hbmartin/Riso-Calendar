@@ -372,9 +372,10 @@ versionName = "1.1" // Release tag
             self.assertTrue(sign.is_prerelease(tag), tag)
 
     def test_workflow_and_local_publishing_agree_on_plain_versions(self):
-        # The publishing job has no checkout, so it repeats the rule in Bash.
+        # The jobs that edit releases have no checkout, so they repeat the rule in Bash and in grep.
         workflow = (android.ROOT / '.github/workflows/release.yml').read_text()
         rule = re.search(r'\[\[ "\$GITHUB_REF_NAME" =~ (\S+) \]\]', workflow)[1]
+        self.assertEqual(re.findall(r"grep -E '([^']+)'", workflow), [rule])
         for tag in ('v1.0', 'v0.1.0', 'v10.20.30', 'v1.0-beta', 'v0.1.0-rc.1', 'v1.0.beta', 'v1.0.0-1'):
             with self.subTest(tag=tag):
                 match = subprocess.run(['bash', '-c', f'[[ "$1" =~ {rule} ]]', 'bash', tag], check=False)

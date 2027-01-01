@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import me.haroldmartin.riso.RisoThemeDefaults
+import me.haroldmartin.risocalendar.data.DAYS_IN_WEEK
 import me.haroldmartin.risocalendar.data.EventInstance
 import me.haroldmartin.risocalendar.diagnostics.SampleCalendar
 import me.haroldmartin.risocalendar.settings.Settings
@@ -156,6 +157,32 @@ class MonthViewTest {
             }
             assertEquals("At $height", emptyList<Rect>(), spilled)
         }
+    }
+
+    // The least space, in dp, between the marks of one day and those of the next in the same week.
+    private fun leastBetweenDays(): Float {
+        val marks = marks(TAG_MARK)
+        val days = ui.onAllNodes(isSelectable()).fetchSemanticsNodes()
+            .map { day -> marks.filter { it.center in day.boundsInRoot } }
+        return days.chunked(DAYS_IN_WEEK).flatMap { it.zipWithNext() }
+            .filter { (day, next) -> day.isNotEmpty() && next.isNotEmpty() }
+            .minOf { (day, next) -> next.minOf { it.left } - day.maxOf { it.right } } / density
+    }
+
+    // Along the lower edge of a short month's days. Two marks of one day are 2dp apart.
+    @Test
+    fun theMarksOfTwoDaysStandApart() {
+        show()
+        val close = buildList {
+            for ((pixels, isNumbered) in SCREENS) for (width in 210..400 step 2) {
+                setScreen(pixels, isNumbered)
+                room = DpSize(width.dp, 250.dp)
+                ui.waitForIdle()
+                val least = leastBetweenDays()
+                if (least < 4f) add("$width, density $pixels, numbers $isNumbered: ${least}dp")
+            }
+        }
+        assertEquals(emptyList<String>(), close)
     }
 
     @Test
